@@ -168,6 +168,26 @@ class RScriptTests(SavedReport):
             self.assertIn("only practice", text)
             self.assertEqual(self.files(self.base) - {"run.R"}, before)
 
+    @unittest.skipUnless(os.name == "nt", "needs Windows")
+    def test_full_network_paths(self):
+        local_a, local_b = self.a, self.b
+        for name in ("a", "b", "out"):
+            path = getattr(self, name)
+            setattr(self, name, "\\\\localhost\\{}${}".format(path[0], path[2:]))
+        if not os.path.isdir(self.a):
+            self.skipTest("this computer doesn't allow a practice network folder")
+        self.example()
+        self.assertIn(self.a, self.pdf_text().replace("\n", ""))
+        code, text = self.run_r(practice="FALSE")
+        self.assertEqual(code, 0, text)
+        self.assertIn("Copied: 1", text)
+        self.assertIn("Caf\u00e9 (2)/new.jpg", self.files(local_b))
+        code, text = self.run_r("DELETE", practice="FALSE", action='"delete"',
+                                which_files='"matched"', only_files='c("Site 1/both.jpg")')
+        self.assertEqual(code, 0, text)
+        self.assertIn("Deleted: 1", text)
+        self.assertNotIn("Site 1/both.jpg", self.files(local_a))
+
     def test_copy_missing_files(self):
         self.example()
         code, text = self.run_r(practice="FALSE")

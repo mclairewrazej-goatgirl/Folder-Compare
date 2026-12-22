@@ -497,7 +497,7 @@ class App(ttk.Frame):
             parent=self.root, title="Choose " + label, mustexist=True,
             initialdir=current if os.path.isdir(current) else None)
         if chosen:
-            variable.set(os.path.normpath(chosen))
+            variable.set(compare.full_network_path(os.path.normpath(chosen)))
 
     def start(self):
         if self.job:
@@ -512,6 +512,7 @@ class App(ttk.Frame):
                 messagebox.showwarning(APP_NAME, "{} could not be found:\n\n{}".format(
                     label, folder))
                 return
+            folder = compare.full_network_path(folder)
             variable.set(folder)
             folders.append(folder)
         warning = compare.overlap_warning(*folders)
@@ -561,7 +562,7 @@ class App(ttk.Frame):
             initialdir=start)
         if not chosen:
             return
-        self.save_place = os.path.normpath(chosen)
+        self.save_place = compare.full_network_path(os.path.normpath(chosen))
         self.job = SaveJob(self.result, self.save_place)
         self._set_running(True)
         self.notice.set("Saving...")
