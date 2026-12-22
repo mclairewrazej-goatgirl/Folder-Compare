@@ -4,6 +4,9 @@ title Folder Compare
 
 if not exist "%~dp0folder_compare.py" goto not_extracted
 if not exist "%~dp0compare.py" goto not_extracted
+if not exist "%~dp0report.py" goto not_extracted
+if not exist "%~dp0pdf_writer.py" goto not_extracted
+if not exist "%~dp0r_template.R" goto not_extracted
 
 rem Look for Anaconda in the usual places, then try any Python on the PATH.
 set "PY="

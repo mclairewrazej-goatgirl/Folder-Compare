@@ -1,5 +1,6 @@
 """Presses the real window's buttons. Skipped if there is no screen to show it on."""
 
+import gc
 import os
 import subprocess
 import sys
@@ -55,6 +56,7 @@ class WindowTests(unittest.TestCase):
             root.destroy()
         except tkinter.TclError:
             pass  # already closed
+        gc.collect()  # tkinter complains if a background thread tidies up old windows
 
     def compare(self, a, b):
         self.app.folder_a.set(a)
@@ -108,6 +110,34 @@ class WindowTests(unittest.TestCase):
             stdout=subprocess.PIPE, check=True).stdout.decode("utf-8")
         self.assertTrue(copied.startswith("Folder Compare results"), ascii(copied[:40]))
         self.assertIn("Caf\u00e9 \u6797: 1 of 1 missing", copied)
+
+    def test_save_report(self):
+        self.compare(self.a, self.b)
+        place = os.path.join(self.base, "Reports")
+        os.mkdir(place)
+        with mock.patch("folder_compare.filedialog.askdirectory", return_value=place), \
+                mock.patch.object(self.app, "open_folder") as open_folder:
+            self.app.save_button.invoke()
+            deadline = time.time() + 20
+            while self.app.job and time.time() < deadline:
+                self.root.update()
+                time.sleep(0.01)
+        self.messagebox.showwarning.assert_not_called()
+        saved = open_folder.call_args[0][0]
+        self.assertEqual(sorted(os.listdir(saved)),
+                         ["Copy move or delete files.R", "File list.csv", "Report.pdf"])
+
+    def test_report_is_never_saved_inside_a_compared_folder(self):
+        self.compare(self.a, self.b)
+        before = sorted(os.listdir(self.a))
+        with mock.patch("folder_compare.filedialog.askdirectory", return_value=self.a):
+            self.app.save_button.invoke()
+            deadline = time.time() + 20
+            while self.app.job and time.time() < deadline:
+                self.root.update()
+                time.sleep(0.01)
+        self.messagebox.showwarning.assert_called_once()
+        self.assertEqual(sorted(os.listdir(self.a)), before)
 
     def test_folders_are_remembered(self):
         self.compare(self.a, self.b)

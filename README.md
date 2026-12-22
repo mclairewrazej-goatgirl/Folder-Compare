@@ -2,7 +2,7 @@
 
 Folder Compare looks at the photos or .wav sound recordings in two folders and shows you which ones are missing from each. For example, you can check that everything on a memory card or an old drive was copied to its new home.
 
-**It never changes your files.** It only reads the lists of file names and sizes. It does not open, move, rename, delete or save anything in the folders you compare.
+**It never changes the files you compare.** It only reads the lists of file names and sizes. It does not open, move, rename, delete or save anything in those folders. If you save a report, it comes with an optional R script that *can* copy, move or delete files, but only if you choose to run it.
 
 ## What you need
 
@@ -65,7 +65,7 @@ git commit -m "Describe what you changed"
 git push
 ```
 
-`git status` lists the files you changed. Check that list before you go on, because this repo is public. Don't put photos, recordings or copied results in this folder.
+`git status` lists the files you changed. Check that list before you go on, because this repo is public. Don't put photos, recordings or saved reports in this folder.
 
 The first time you push, a window may ask you to sign in to GitHub. Choose **Sign in with your browser**. Pushing only works if you own this repo or have been given access to it. Anyone can pull.
 
@@ -111,6 +111,41 @@ The wording changes to match the file types you chose. This table uses photos as
 
 **Copy results** copies a text summary that you can paste into an email or document.
 
+## Save a report
+
+Press **Save report** and choose where to put it. Folder Compare makes a new folder there, named with the date and time, and opens it. It won't save inside either folder you compared. The new folder has three files:
+
+| File | What it's for |
+| --- | --- |
+| **Report.pdf** | A summary to read or share: results, totals, what is in each folder, files by year, and likely duplicates. |
+| **File list.csv** | Every file in both folders, with its result, size, year and where its match is. Open it in Excel or R and filter the columns. |
+| **Copy move or delete files.R** | An R script that acts on the files in the list. See below. |
+
+Excel can only show 1,048,576 rows. If your list is longer, use R to read it. The PDF can only show Western letters, so other alphabets appear as question marks. The CSV shows them all.
+
+Reports contain your folder and file names. Check that you're happy to share those before you send one or put it on GitHub.
+
+### Copy, move or delete files with R
+
+**Be careful with this part: it changes your files, and deleted files do not go to the Recycle Bin.** You need R and RStudio, but no packages.
+
+1. Open **Copy move or delete files.R** in RStudio.
+2. In Step 1 of the script, choose what to do (`"copy"`, `"move"` or `"delete"`), whether to take files from folder A or B, where to put them, and which files. You can choose all the missing files, all the matched files, whole subfolders, or files by name.
+3. Click **Source**. The script starts in practice mode, so it only lists what it would do.
+4. If the list is right, change `practice` to `FALSE` and click **Source** again. To move or delete, you also have to type the word MOVE or DELETE.
+
+As it comes, the script is set to copy the files missing from B into B, in the same subfolders.
+
+It has some protections built in:
+
+- It never replaces a file that is already there.
+- Before deleting a file, it opens it and checks that another copy with exactly the same contents exists in A or B. If there isn't one, the file is kept. You can turn this off with `must_have_copy`, but then it can delete your only copy.
+- When moving, it checks the new copy is identical before removing the original.
+- It skips files that have changed since the comparison.
+- It saves a record of what it did next to the report.
+
+Checking contents means reading whole files, so it can be slow on a network drive. Try it on a small folder first, and make sure important files are backed up.
+
 ### Things to keep in mind
 
 - A match means the file name and size are the same. That is strong evidence, but not proof, that two photos are identical. Cameras reuse names like RCNX0001.JPG. Don't delete photos based on this tool alone.
@@ -125,7 +160,7 @@ The black window stays open and says what went wrong. The most common causes are
 
 ## For anyone changing the code
 
-`compare.py` does the comparing, `folder_compare.py` is the window, and the tests are in `tests`. It uses only Python's standard library. To run the tests:
+`compare.py` does the comparing, `folder_compare.py` is the window, `report.py` saves the report files (using `pdf_writer.py` for the PDF and `r_template.R` for the R script), and the tests are in `tests`. It uses only Python's standard library. To run the tests:
 
 ```
 python -m unittest discover -s tests

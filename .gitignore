@@ -221,3 +221,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Reports saved by Folder Compare. This repo is public, so keep them out of it.
+Folder Compare 20*/
