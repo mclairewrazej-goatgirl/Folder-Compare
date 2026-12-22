@@ -80,8 +80,8 @@ The email is saved with your changes, where anyone can see it. To keep yours pri
 
 **If a pull or push is refused,** nothing is lost:
 
-- "Your local changes would be overwritten": you changed a file that also changed on GitHub. Run the `git add .` and `git commit` lines above, then `git pull` again.
-- "Updates were rejected": GitHub has something newer. Run `git pull`, then `git push` again.
+- "Your local changes would be overwritten": you changed a file that also changed on GitHub. Run the `git add .` and `git commit` lines above, then `git pull --no-rebase --no-edit`, which combines the two versions.
+- "Updates were rejected": GitHub has something newer. Run `git pull --no-rebase --no-edit`, then `git push` again.
 - "CONFLICT": the same lines were changed in both places. Run `git merge --abort` to go back to how things were before the pull, then ask for help.
 
 ## Compare two folders
