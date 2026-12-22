@@ -11,7 +11,7 @@ Folder Compare looks at the photos or .wav sound recordings in two folders and s
 
 ## Set it up
 
-There are two ways to get Folder Compare. Use Git if you can: it stays connected to GitHub, so updating takes one command.
+There are two ways to get Folder Compare. Use Git if you can: it stays connected to GitHub, so it updates itself when you open it.
 
 ### With Git (recommended)
 
@@ -29,7 +29,7 @@ Then open the new `Folder-Compare` folder and double-click **Start Folder Compar
 
 ### Without Git
 
-This gives you a plain copy that can't pull or push. To update it, you download it again.
+This gives you a plain copy that can't update itself, pull or push. To update it, you download it again.
 
 1. On this page, click the green **Code** button, then **Download ZIP**.
 2. Find the ZIP file in your Downloads folder. Right-click it and choose **Extract All**. This step matters: it won't run from inside the ZIP.
@@ -42,7 +42,9 @@ A black window opens first, then Folder Compare. Leave the black window open whi
 
 ## Get updates and send changes
 
-This needs the Git setup above. Close Folder Compare first, then open Command Prompt and go to the project folder:
+If you set it up with Git, **Start Folder Compare** gets the newest version from GitHub each time you open it. If you're offline, or you have changes of your own that clash, it opens the version you already have. It never overwrites or sends your changes.
+
+You can also do it by hand, which shows what went wrong if an update didn't work. Close Folder Compare first, then open Command Prompt and go to the project folder:
 
 ```
 cd /d "%USERPROFILE%\NotSynced\GitHub\Folder-Compare"
