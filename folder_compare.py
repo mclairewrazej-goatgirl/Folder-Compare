@@ -7,6 +7,7 @@ sys.dont_write_bytecode = True
 
 import json
 import os
+import subprocess
 import threading
 import tkinter as tk
 from tkinter import filedialog, font, messagebox, ttk
@@ -53,6 +54,23 @@ def clean_path(text):
     if len(text) == 2 and text[1] == ":":
         text += os.sep  # "D:" on its own doesn't mean the top of the D drive
     return os.path.abspath(text) if text else ""
+
+
+def copy_text(root, text):
+    """Put text on the clipboard, and keep it there after this program closes."""
+    if os.name == "nt":
+        # Text copied by tkinter vanishes from the Windows clipboard when the
+        # window closes, so use Windows' own copying tool instead.
+        clip = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "clip.exe")
+        try:
+            subprocess.run([clip], input=text.encode("utf-16"), check=True, timeout=30,
+                           creationflags=subprocess.CREATE_NO_WINDOW)
+            return
+        except (OSError, subprocess.SubprocessError):
+            pass
+    root.clipboard_clear()
+    root.clipboard_append(text)
+    root.update_idletasks()
 
 
 # ------------------------------------------------------------ background work
@@ -403,9 +421,7 @@ class App(ttk.Frame):
 
     def copy(self):
         if self.result:
-            self.root.clipboard_clear()
-            self.root.clipboard_append(compare.summary_text(self.result))
-            self.root.update_idletasks()
+            copy_text(self.root, compare.summary_text(self.result))
             self.status.set("Results copied. You can paste them into an email or document.")
 
     def open_folder(self, path):

@@ -1,6 +1,7 @@
 """Presses the real window's buttons. Skipped if there is no screen to show it on."""
 
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -91,6 +92,22 @@ class WindowTests(unittest.TestCase):
 
         self.app.copy_button.invoke()
         self.assertIn("In A but not in B: 1", self.root.clipboard_get())
+
+    @unittest.skipUnless(os.name == "nt", "checks the Windows clipboard")
+    def test_copied_results_survive_closing_the_window(self):
+        site = os.path.join(self.a, "Caf\u00e9 \u6797")
+        os.mkdir(site)
+        with open(os.path.join(site, "NEW.JPG"), "wb"):
+            pass
+        self.compare(self.a, self.b)
+        self.app.copy_button.invoke()
+        self.root.destroy()
+        copied = subprocess.run(
+            ["powershell", "-NoProfile", "-Command",
+             "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Clipboard -Raw"],
+            stdout=subprocess.PIPE, check=True).stdout.decode("utf-8")
+        self.assertTrue(copied.startswith("Folder Compare results"), ascii(copied[:40]))
+        self.assertIn("Caf\u00e9 \u6797: 1 of 1 missing", copied)
 
     def test_folders_are_remembered(self):
         self.compare(self.a, self.b)
