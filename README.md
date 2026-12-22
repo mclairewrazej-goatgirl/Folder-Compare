@@ -1,6 +1,6 @@
 # Folder Compare
 
-Folder Compare looks at the photos in two folders and shows you which photos are missing from each one. For example, you can check that everything on a memory card or an old drive was copied to its new home.
+Folder Compare looks at the photos or .wav sound recordings in two folders and shows you which ones are missing from each. For example, you can check that everything on a memory card or an old drive was copied to its new home.
 
 **It never changes your files.** It only reads the lists of file names and sizes. It does not open, move, rename, delete or save anything in the folders you compare.
 
@@ -23,12 +23,14 @@ A black window opens first, then Folder Compare. Leave the black window open whi
 2. Choose how to match photos:
    - **File name and size, ignoring folder names.** The usual choice. It still finds photos that were moved to a different folder or whose folder was renamed.
    - **Same folder path, file name and size.** Stricter. The photo must also be in the same subfolder in both places.
-3. Choose the file types: photos only (.jpg, .jpeg and .png), or all files.
+3. Choose the file types: photos (.jpg, .jpeg and .png), sound (.wav), photos and sound, or all files.
 4. Press **Compare**. You can press **Cancel** at any time.
 
 Very large folders can take several minutes, especially on a network or external drive.
 
 ## What the results mean
+
+The wording changes to match the file types you chose. This table uses photos as the example.
 
 | Result | Meaning |
 | --- | --- |
@@ -45,6 +47,7 @@ Very large folders can take several minutes, especially on a network or external
 ### Things to keep in mind
 
 - A match means the file name and size are the same. That is strong evidence, but not proof, that two photos are identical. Cameras reuse names like RCNX0001.JPG. Don't delete photos based on this tool alone.
+- **Take care with .wav files.** Recorders often name files by date and time, and recordings of the same length are usually the same size. Two recorders on the same schedule can make different recordings that look like a match. For sound, **Same folder path, file name and size** is the safer choice, and folders listed as possible duplicates may just be two recorders on the same schedule.
 - If a photo is in A twice and in B once, it counts as found, not missing.
 - A photo that was renamed or edited will show as missing.
 - Shortcut links to other folders and the Recycle Bin are not compared. They are listed in the Skipped tab.

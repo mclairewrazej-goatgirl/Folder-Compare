@@ -92,12 +92,12 @@ def copy_text(root, text):
 class Job(threading.Thread):
     """Runs one comparison in the background so the window never freezes."""
 
-    def __init__(self, folder_a, folder_b, same_path, all_files):
+    def __init__(self, folder_a, folder_b, same_path, file_type):
         super().__init__(daemon=True)
         self.folder_a = folder_a
         self.folder_b = folder_b
         self.same_path = same_path
-        self.all_files = all_files
+        self.file_type = file_type
         self.stop = threading.Event()
         self.stage = "Starting"
         self.count = 0
@@ -110,7 +110,7 @@ class Job(threading.Thread):
     def _scan(self, letter, folder):
         self.count = 0
         self.stage = "Scanning Folder " + letter
-        extensions = None if self.all_files else compare.PHOTO_EXTENSIONS
+        extensions = compare.FILE_TYPES[self.file_type].extensions
         try:
             return compare.scan_folder(folder, extensions, self._progress, self.stop.is_set)
         except compare.FolderUnreadable as error:
@@ -124,7 +124,7 @@ class Job(threading.Thread):
             scan_b = self._scan("B", self.folder_b)
             self.stage = "Comparing"
             self.result = compare.compare_scans(
-                scan_a, scan_b, self.same_path, self.all_files, self.stop.is_set)
+                scan_a, scan_b, self.same_path, self.file_type, self.stop.is_set)
         except (compare.Cancelled, compare.FolderUnreadable):
             pass
         except MemoryError:
@@ -232,19 +232,19 @@ class MissingTab(ttk.Frame):
         panes.add(right, weight=2)
         self.photos_heading = ttk.Label(right, style="CardQuiet.TLabel")
         self.photos_heading.pack(anchor="w", pady=(0, px(self, 4)))
-        self.photos = Table(right, [("Missing photo", 230, True), ("Size (bytes)", 110, False)])
+        self.photos = Table(right, [("Missing file", 230, True), ("Size (bytes)", 110, False)])
         self.photos.pack(fill="both", expand=True)
 
         self.folders.tree.bind("<<TreeviewSelect>>", self._show_photos)
         self.folders.tree.bind("<Double-1>", self._open)
 
-    def show(self, scan, side, here):
+    def show(self, scan, side, here, word):
         self.scan = scan
         self.heading.configure(text=(
-            "{} in {} with missing photos. Fully matched, not shown: {:,}.").format(
-                compare.plural(len(side.folders), "folder"), here, side.matched_folders))
+            "{} in {} with missing {}s. Fully matched, not shown: {:,}.").format(
+                compare.plural(len(side.folders), "folder"), here, word, side.matched_folders))
         self.photos_heading.configure(
-            text="Click a folder to list its photos. Double-click to open it."
+            text="Click a folder to list its {}s. Double-click to open it.".format(word)
             if side.folders else "")
         self.photos.fill(())
         self.folders.fill(
@@ -280,8 +280,8 @@ class DuplicatesTab(ttk.Frame):
 
     def show(self, result):
         count = len(result.duplicates_a) + len(result.duplicates_b)
-        text = "Pairs of folders in the same place that share {} or more photos: {:,}.".format(
-            compare.DUPLICATE_MINIMUM, count)
+        text = "Pairs of folders in the same place that share {} or more {}s: {:,}.".format(
+            compare.DUPLICATE_MINIMUM, result.word, count)
         if count:
             text += "   Double-click a folder name to open it."
         self.heading.configure(text=text)
@@ -320,7 +320,7 @@ class App(ttk.Frame):
         self.folder_a = tk.StringVar(value=folder_a)
         self.folder_b = tk.StringVar(value=folder_b)
         self.same_path = tk.BooleanVar(value=False)
-        self.all_files = tk.BooleanVar(value=False)
+        self.file_type = tk.StringVar(value="photos")
         self.headline = tk.StringVar(value="Ready when you are")
         self.status = tk.StringVar(value="Choose two folders above, then press Compare.")
         self.notice = tk.StringVar()
@@ -330,7 +330,8 @@ class App(ttk.Frame):
         self.page.pack(fill="both", expand=True)
         self._build_choices()
         # The note goes in before the results so it is never squeezed out of view.
-        self.note = ttk.Label(self.page, text=compare.NOT_PROOF_NOTE, style="Quiet.TLabel")
+        self.note = ttk.Label(self.page, style="Quiet.TLabel")
+        self._show_note()
         self.note.pack(side="bottom", anchor="w", pady=(px(self, 10), 0))
         self._build_message()
         self._build_results()
@@ -344,7 +345,7 @@ class App(ttk.Frame):
         header.pack(fill="x")
         ttk.Label(header, text=APP_NAME, style="Title.TLabel").pack(side="left")
         ttk.Label(header, style="Subtitle.TLabel",
-                  text="Find the photos that are missing from each folder. "
+                  text="Find the files that are missing from each folder. "
                        "Your files are never changed.").pack(
                       side="left", padx=px(self, 16), pady=(px(self, 5), 0))
 
@@ -371,15 +372,15 @@ class App(ttk.Frame):
                 (2, "Match by", self.same_path,
                  (("File name and size, ignoring folder names", False),
                   ("Same folder path, file name and size", True))),
-                (3, "File types", self.all_files,
-                 ((".jpg, .jpeg and .png", False), ("All files", True)))):
+                (3, "File types", self.file_type,
+                 [(kind.label, name) for name, kind in compare.FILE_TYPES.items()])):
             ttk.Label(choices, text=label, style="CardBold.TLabel").grid(
                 row=row, column=0, sticky="w", pady=gap)
             line = ttk.Frame(choices, style="Card.TFrame")
             line.grid(row=row, column=1, columnspan=2, sticky="w", padx=px(self, 12), pady=gap)
             for text, value in options:
                 button = ttk.Radiobutton(line, text=text, variable=variable, value=value,
-                                         style="Choice.Toolbutton")
+                                         style="Choice.Toolbutton", command=self._show_note)
                 button.pack(side="left", padx=(0, px(self, 6)))
                 self.controls.append(button)
 
@@ -448,6 +449,9 @@ class App(ttk.Frame):
         self.tabs.add(self.duplicates, text="Possible duplicates")
         self.tabs.add(self.skipped, text="Skipped")
 
+    def _show_note(self):
+        self.note.configure(text=compare.matching_note(self.file_type.get()))
+
     def _rewrap(self, event):
         self.note.configure(wraplength=event.width - px(self, 50))
         for label in (self.sentence, self.used):  # these share a row with Copy results
@@ -491,7 +495,7 @@ class App(ttk.Frame):
         self.status.set("")
         self.message.pack(fill="both", expand=True, pady=(px(self, 12), 0))
         self._set_running(True)
-        self.job = Job(folders[0], folders[1], self.same_path.get(), self.all_files.get())
+        self.job = Job(folders[0], folders[1], self.same_path.get(), self.file_type.get())
         self.job.start()
         self._check_job(self.job)
 
@@ -550,7 +554,7 @@ class App(ttk.Frame):
                 self.headline.set("Comparing the two folders")
                 self.status.set("Almost done")
             else:
-                word = "files" if job.all_files else "photos"
+                word = compare.FILE_TYPES[job.file_type].word + "s"
                 self.headline.set("{:,} {} so far".format(job.count, word))
                 self.status.set(job.stage)
             self.after(100, self._check_job, job)
@@ -566,7 +570,7 @@ class App(ttk.Frame):
             messagebox.showerror(APP_NAME, job.error)
 
     def _show(self, result):
-        word = "Files" if result.all_files else "Photos"
+        word = result.word.capitalize() + "s"
         numbers = ((result.scan_a.count, word + " in A"),
                    (result.scan_b.count, word + " in B"),
                    (result.missing_from_b.count, "In A but not in B"),
@@ -579,8 +583,8 @@ class App(ttk.Frame):
         self.sentence.configure(text="\n".join(compare.plain_sentences(result)))
         self.used.configure(text=compare.settings_line(result))
 
-        self.missing_b.show(result.scan_a, result.missing_from_b, "A")
-        self.missing_a.show(result.scan_b, result.missing_from_a, "B")
+        self.missing_b.show(result.scan_a, result.missing_from_b, "A", result.word)
+        self.missing_a.show(result.scan_b, result.missing_from_a, "B", result.word)
         self.duplicates.show(result)
         self.skipped.fill(((compare.display(s.path), s.reason), s) for s in result.skipped)
         if result.skipped:
@@ -702,7 +706,7 @@ def make_window():
     root.geometry("{}x{}".format(width, height))
     if os.name == "nt" and height < px(root, 860):
         root.state("zoomed")  # a small screen, so use all of it
-    root.minsize(min(px(root, 820), width), min(px(root, 640), height))
+    root.minsize(min(px(root, 860), width), min(px(root, 640), height))
     style_window(root)
     root.icon = window_icon(root)  # kept, or Python would throw the picture away
     root.iconphoto(True, root.icon)

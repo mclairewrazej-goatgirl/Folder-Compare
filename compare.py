@@ -8,12 +8,26 @@ import os
 import stat
 from collections import Counter, namedtuple
 
-PHOTO_EXTENSIONS = (".jpg", ".jpeg", ".png")
+FileType = namedtuple("FileType", "label extensions word looked_at")
+# In the code below, "photo" means any file of the chosen type.
+FILE_TYPES = {
+    "photos": FileType("Photos", (".jpg", ".jpeg", ".png"), "photo",
+                       ".jpg, .jpeg and .png files"),
+    "sound": FileType("Sound (.wav)", (".wav",), "recording", ".wav files"),
+    "both": FileType("Photos and sound", (".jpg", ".jpeg", ".png", ".wav"), "file",
+                     ".jpg, .jpeg, .png and .wav files"),
+    "all": FileType("All files", None, "file", "all files"),
+}
+PHOTO_EXTENSIONS = FILE_TYPES["photos"].extensions
 DUPLICATE_MINIMUM = 10
 
 NOT_PROOF_NOTE = (
-    "Photos are matched by file name and size. That is strong evidence, but not proof, "
-    "that two photos are identical. Cameras reuse names like RCNX0001.JPG."
+    "Files are matched by name and size. That is strong evidence, but not proof, "
+    "that two files are identical. Cameras reuse names like RCNX0001.JPG."
+)
+SOUND_NOTE = (
+    "Take care with sound: recorders on the same schedule can make different recordings "
+    "with the same name and size. \"Same folder path\" is the safer choice for .wav files."
 )
 
 _CHECK_EVERY = 1000  # files between progress updates and cancel checks
@@ -61,12 +75,13 @@ class Side:
 
 
 class Comparison:
-    def __init__(self, scan_a, scan_b, same_path, all_files,
+    def __init__(self, scan_a, scan_b, same_path, file_type,
                  missing_from_b, missing_from_a, duplicates_a, duplicates_b):
         self.scan_a = scan_a
         self.scan_b = scan_b
         self.same_path = same_path
-        self.all_files = all_files
+        self.file_type = file_type
+        self.word = FILE_TYPES[file_type].word
         self.missing_from_b = missing_from_b
         self.missing_from_a = missing_from_a
         self.duplicates_a = duplicates_a
@@ -255,9 +270,9 @@ def find_duplicate_folders(scan, minimum=DUPLICATE_MINIMUM, cancelled=_never):
     return pairs
 
 
-def compare_scans(scan_a, scan_b, same_path=False, all_files=False, cancelled=_never):
+def compare_scans(scan_a, scan_b, same_path=False, file_type="photos", cancelled=_never):
     return Comparison(
-        scan_a, scan_b, same_path, all_files,
+        scan_a, scan_b, same_path, file_type,
         _find_missing(scan_a, scan_b, same_path, cancelled),
         _find_missing(scan_b, scan_a, same_path, cancelled),
         find_duplicate_folders(scan_a, cancelled=cancelled),
@@ -290,13 +305,13 @@ def overlap_warning(folder_a, folder_b):
     a_in_b = is_inside_or_same(folder_a, folder_b)
     b_in_a = is_inside_or_same(folder_b, folder_a)
     if a_in_b and b_in_a:
-        return ("Folder A and Folder B are the same folder, so every photo will match "
+        return ("Folder A and Folder B are the same folder, so every file will match "
                 "itself.")
     if a_in_b:
-        return ("Folder A is inside Folder B, so every photo in A will also be counted "
+        return ("Folder A is inside Folder B, so every file in A will also be counted "
                 "as part of B.")
     if b_in_a:
-        return ("Folder B is inside Folder A, so every photo in B will also be counted "
+        return ("Folder B is inside Folder A, so every file in B will also be counted "
                 "as part of A.")
     return None
 
@@ -335,7 +350,7 @@ def _sentence(scan, missing, here, there, word):
 
 def plain_sentences(result):
     """Describe the result in words, being honest about anything that was skipped."""
-    word = "file" if result.all_files else "photo"
+    word = result.word
     sentences = [
         _sentence(result.scan_a, result.missing_from_b.count, "A", "B", word),
         _sentence(result.scan_b, result.missing_from_a.count, "B", "A", word),
@@ -351,13 +366,19 @@ def plain_sentences(result):
 def settings_line(result):
     match = ("folder path, file name and size" if result.same_path
              else "file name and size, ignoring folder names")
-    types = "all files" if result.all_files else ".jpg, .jpeg and .png files"
-    return "Matched by {}. Looked at {}.".format(match, types)
+    return "Matched by {}. Looked at {}.".format(match, FILE_TYPES[result.file_type].looked_at)
+
+
+def matching_note(file_type):
+    """How far the matches can be trusted for this type of file."""
+    if file_type in ("sound", "both"):
+        return NOT_PROOF_NOTE + "\n" + SOUND_NOTE
+    return NOT_PROOF_NOTE
 
 
 def summary_text(result):
     """The text that the Copy results button puts on the clipboard."""
-    word = "Files" if result.all_files else "Photos"
+    word = result.word.capitalize() + "s"
     lines = [
         "Folder Compare results",
         "Folder A: " + display(result.scan_a.root),
@@ -391,5 +412,5 @@ def summary_text(result):
         lines += ["", "Skipped"]
         lines += ["  {}: {}".format(display(s.path), s.reason) for s in result.skipped]
 
-    lines += ["", NOT_PROOF_NOTE]
+    lines += ["", matching_note(result.file_type)]
     return "\n".join(lines)

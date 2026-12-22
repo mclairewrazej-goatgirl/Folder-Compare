@@ -30,11 +30,11 @@ class TemporaryFolders(unittest.TestCase):
         for number in range(count):
             self.add(root, "{}/RCNX{:04}.JPG".format(folder, number), size + number)
 
-    def run_compare(self, same_path=False, all_files=False):
-        extensions = None if all_files else compare.PHOTO_EXTENSIONS
+    def run_compare(self, same_path=False, file_type="photos"):
+        extensions = compare.FILE_TYPES[file_type].extensions
         return compare.compare_scans(
             compare.scan_folder(self.a, extensions), compare.scan_folder(self.b, extensions),
-            same_path, all_files)
+            same_path, file_type)
 
     def missing(self, side):
         return {f.folder.replace(os.sep, "/"): [p.name for p in f.missing] for f in side.folders}
@@ -112,9 +112,34 @@ class MatchingTests(TemporaryFolders):
         for name in ("one.jpg", "two.JPEG", "three.Png", "notes.txt", "clip.mp4"):
             self.add(self.a, name)
         self.assertEqual(self.run_compare().scan_a.count, 3)
-        result = self.run_compare(all_files=True)
+        result = self.run_compare(file_type="all")
         self.assertEqual(result.scan_a.count, 5)
         self.assertIn("Files in A: 5", compare.summary_text(result))
+
+    def test_sound_files(self):
+        for name in ("20260601_050000.WAV", "20260601_060000.wav", "RCNX0001.JPG", "notes.txt"):
+            self.add(self.a, "Site 1/" + name)
+        self.add(self.b, "Site 1/20260601_050000.wav")
+        result = self.run_compare(file_type="sound")
+        self.assertEqual(self.missing(result.missing_from_b), {"Site 1": ["20260601_060000.wav"]})
+        self.assertEqual(compare.plain_sentences(result)[0],
+                         "1 of the 2 recordings in A was not found in B.")
+        self.assertIn(compare.SOUND_NOTE, compare.summary_text(result))
+        both = self.run_compare(file_type="both")
+        self.assertEqual((both.scan_a.count, both.missing_from_b.count), (3, 2))
+        photos = self.run_compare()
+        self.assertEqual(photos.scan_a.count, 1)
+        self.assertNotIn(compare.SOUND_NOTE, compare.summary_text(photos))
+
+    def test_recorders_on_the_same_schedule(self):
+        # Two sites can have different recordings with the same name and size.
+        # Only "same folder path" notices that Site 2 was never copied.
+        self.add(self.a, "Site 1/20260601_050000.WAV")
+        self.add(self.a, "Site 2/20260601_050000.WAV")
+        self.add(self.b, "Site 1/20260601_050000.WAV")
+        self.assertEqual(self.run_compare(file_type="sound").missing_from_b.count, 0)
+        by_path = self.run_compare(same_path=True, file_type="sound")
+        self.assertEqual(self.missing(by_path.missing_from_b), {"Site 2": ["20260601_050000.WAV"]})
 
 
 class DuplicateTests(TemporaryFolders):
