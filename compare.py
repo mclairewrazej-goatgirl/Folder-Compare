@@ -351,7 +351,7 @@ def plain_sentences(result):
 def settings_line(result):
     match = ("folder path, file name and size" if result.same_path
              else "file name and size, ignoring folder names")
-    types = "all files" if result.all_files else "only .jpg, .jpeg and .png files"
+    types = "all files" if result.all_files else ".jpg, .jpeg and .png files"
     return "Matched by {}. Looked at {}.".format(match, types)
 
 

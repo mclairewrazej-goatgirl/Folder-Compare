@@ -20,37 +20,11 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -m unittest discover -s tests -v
-  launcher:
+  probe:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
         run: |
-          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-          function Shot($n) { $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; $g=[Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0,0,0,0,$b.Size); $i.Save("$pwd\$n.png") }
-          function Run($label, $dir) {
-            $log="$pwd\$label.txt"
-            $p=Start-Process cmd -ArgumentList "/c `"`"$dir\Start Folder Compare.bat`" > `"$log`" 2>&1`"" -PassThru
-            Start-Sleep 12
-            Shot $label
-            "== $label exited=$($p.HasExited)"; Get-Content $log
-            Get-CimInstance Win32_Process -Filter "Name='python.exe'" | % { "PY " + $_.CommandLine }
-            Get-Process | ? { $_.MainWindowTitle } | % { "WIN " + $_.ProcessName + ": " + $_.MainWindowTitle }
-            taskkill /T /F /PID $p.Id 2>&1 | Out-Null
-          }
-          "CONDA=$env:CONDA"; Test-Path "$env:CONDA\python.exe"
-          $d="$env:RUNNER_TEMP\My (test) & folder"; New-Item -ItemType Directory $d | Out-Null
-          Copy-Item "Start Folder Compare.bat",*.py $d
-          Run path_python $d
-          New-Item -ItemType Junction "$env:USERPROFILE\miniconda3" -Target $env:CONDA | Out-Null
-          Run conda $d
-          cmd /c rmdir "$env:USERPROFILE\miniconda3"
-          $old=$env:PATH; $env:PATH="C:\Windows\System32;C:\Windows"
-          Run no_python $d
-          $env:PATH=$old
-          $z="$env:RUNNER_TEMP\zip"; New-Item -ItemType Directory $z | Out-Null; Copy-Item "Start Folder Compare.bat" $z
-          Run not_extracted $z
-          "pycache: " + (Test-Path "$d\__pycache__")
+          & "$env:CONDA\python.exe" -u probe.py
           exit 0
-      - uses: actions/upload-artifact@v4
-        with: {name: shots, path: "*.png"}
