@@ -1,5 +1,6 @@
 """Presses the real window's buttons. Skipped if there is no screen to show it on."""
 
+import gc
 import os
 import subprocess
 import sys
@@ -55,6 +56,7 @@ class WindowTests(unittest.TestCase):
             root.destroy()
         except tkinter.TclError:
             pass  # already closed
+        gc.collect()  # tkinter complains if a background thread tidies up old windows
 
     def compare(self, a, b):
         self.app.folder_a.set(a)

@@ -261,15 +261,21 @@ class RScriptTests(SavedReport):
             file.writelines(lines[:-1])
         self.assertIn("cut short", self.run_r()[1])
 
-    @unittest.skipIf(os.name == "nt", "making links needs special rights on Windows")
     def test_linked_folders_are_left_alone(self):
         self.example()
         outside = os.path.join(self.base, "Outside")
         self.write(outside, "precious.jpg", b"keep me")
-        os.symlink(outside, os.path.join(self.a, "Site 1", "Link"))
-        self.run_r("DELETE", practice="FALSE", action='"delete"', which_files='"all"',
-                   in_folders='c("Site 1")', must_have_copy="FALSE")
-        self.assertEqual(self.files(outside), {"precious.jpg"})
+        link = os.path.join(self.a, "Site 1", "Link")
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(outside, link)
+        else:
+            os.symlink(outside, link)
+        code, text = self.run_r("DELETE", practice="FALSE", action='"delete"',
+                                which_files='"all"', in_folders='c("Site 1")',
+                                must_have_copy="FALSE")
+        self.assertEqual(code, 0, text)
+        self.assertEqual(self.files(outside), {"precious.jpg"}, text)
         self.assertFalse(os.path.exists(os.path.join(self.a, "Site 1", "both.jpg")))
 
 
