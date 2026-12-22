@@ -2,6 +2,26 @@
 setlocal
 title Folder Compare
 
+rem If this copy came from GitHub with Git, get the newest version first.
+if defined FC_UPDATE goto after_update
+if not exist "%~dp0.git" goto after_update
+where git >nul 2>nul
+if errorlevel 1 goto after_update
+echo Checking GitHub for a newer version...
+rem Never stop to ask for a password, and give up if the connection stalls.
+set "GIT_TERMINAL_PROMPT=0"
+set "GCM_INTERACTIVE=never"
+rem The update can replace this file while it runs, so everything that follows it has
+rem to be on this one line. It starts the new version of this file, then stops.
+rem --ff-only means it never mixes GitHub's changes into changes made here.
+(git -C "%~dp0." -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 pull --ff-only --quiet >nul 2>nul && set "FC_UPDATE=yes" || set "FC_UPDATE=no") & call "%~f0" & exit /b
+
+:after_update
+if "%FC_UPDATE%"=="yes" echo You have the newest version.
+if "%FC_UPDATE%"=="no" echo Could not update, so this is the version you already had.
+if "%FC_UPDATE%"=="no" echo You may be offline, or have changes that are not on GitHub yet.
+echo.
+
 if not exist "%~dp0folder_compare.py" goto not_extracted
 if not exist "%~dp0compare.py" goto not_extracted
 if not exist "%~dp0report.py" goto not_extracted

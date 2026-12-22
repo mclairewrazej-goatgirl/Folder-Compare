@@ -11,7 +11,7 @@ Folder Compare looks at the photos or .wav sound recordings in two folders and s
 
 ## Set it up
 
-There are two ways to get Folder Compare. Use Git if you can: it stays connected to GitHub, so updating takes one command.
+There are two ways to get Folder Compare. Use Git if you can: it stays connected to GitHub, so it updates itself when you open it.
 
 ### With Git (recommended)
 
@@ -29,7 +29,7 @@ Then open the new `Folder-Compare` folder and double-click **Start Folder Compar
 
 ### Without Git
 
-This gives you a plain copy that can't pull or push. To update it, you download it again.
+This gives you a plain copy that can't update itself, pull or push. To update it, you download it again.
 
 1. On this page, click the green **Code** button, then **Download ZIP**.
 2. Find the ZIP file in your Downloads folder. Right-click it and choose **Extract All**. This step matters: it won't run from inside the ZIP.
@@ -42,7 +42,9 @@ A black window opens first, then Folder Compare. Leave the black window open whi
 
 ## Get updates and send changes
 
-This needs the Git setup above. Close Folder Compare first, then open Command Prompt and go to the project folder:
+If you set it up with Git, **Start Folder Compare** gets the newest version from GitHub each time you open it. If you're offline, or you have changes of your own that clash, it opens the version you already have. It never overwrites or sends your changes.
+
+You can also do it by hand, which shows what went wrong if an update didn't work. Close Folder Compare first, then open Command Prompt and go to the project folder:
 
 ```
 cd /d "%USERPROFILE%\NotSynced\GitHub\Folder-Compare"
@@ -86,6 +88,8 @@ The email is saved with your changes, where anyone can see it. To keep yours pri
 
 ## Compare two folders
 
+For exactly what it checks, see [How the comparison works](#how-the-comparison-works).
+
 1. Use **Browse** to choose Folder A and Folder B. Subfolders are included. Your choices are remembered for next time.
 2. Choose how to match photos:
    - **File name and size, ignoring folder names.** The usual choice. It still finds photos that were moved to a different folder or whose folder was renamed.
@@ -109,9 +113,85 @@ The wording changes to match the file types you chose. This table uses photos as
 | **Possible duplicates** tab | Pairs of folders within A, or within B, that share 10 or more photos. One may be a copy of the other. |
 | **Skipped** tab | Files or folders that couldn't be read or weren't compared, and why. It only appears if there are any. When it does, the results may be incomplete. |
 
-**Copy results** copies a text summary that you can paste into an email or document.
+### Things to keep in mind
+
+- A match means the file name and size are the same. That is strong evidence, but not proof, that two photos are identical. Cameras reuse names like RCNX0001.JPG. Don't delete photos based on this tool alone.
+- **Take care with .wav files.** Recorders often name files by date and time, and recordings of the same length are usually the same size. Two recorders on the same schedule can make different recordings that look like a match. For sound, **Same folder path, file name and size** is the safer choice, and folders listed as possible duplicates may just be two recorders on the same schedule.
+- If a photo is in A twice and in B once, it counts as found, not missing.
+- A photo that was renamed or edited will show as missing.
+- Shortcut links to other folders and the Recycle Bin are not compared. They are listed in the Skipped tab.
+
+## How the comparison works
+
+This is what happens, step by step, when you press **Compare**.
+
+### Step 1: List the files in each folder
+
+Folder Compare goes through Folder A and every subfolder inside it, then does the same for Folder B. For each file, Windows tells it the **name**, the **size in bytes** and **which folder it is in**. Those are the only things it uses. It does not open the file, so it never looks at the picture, listens to the sound, or reads the date taken or the camera details. It doesn't use the "date modified" either, because copying can change that.
+
+Only files of the type you chose are kept. For **Photos**, that means names ending in .jpg, .jpeg or .png. Everything else is ignored and not counted.
+
+Some things are left out and listed in the **Skipped** tab instead:
+
+- files and folders that Windows won't let it read
+- links that point to another place, so nothing is counted twice
+- the Recycle Bin
+
+### Step 2: Decide what counts as a match
+
+Capital letters don't matter in either choice, so `RCNX0001.JPG` and `rcnx0001.jpg` are the same name. Sizes must be exactly the same, down to the byte.
+
+| Match by | Two files match when |
+| --- | --- |
+| **File name and size, ignoring folder names** | The name and the size are the same. They can be in any subfolder. |
+| **Same folder path, file name and size** | The name, the size **and** the subfolder are the same. The subfolder is counted from the folder you chose, so `D:\Card\Site 1` and `E:\Archive\Site 1` are the same if you chose `D:\Card` and `E:\Archive`. |
+
+### Step 3: Look for each file in the other folder
+
+For every file in A, it checks whether B has at least one match. If not, the file is **missing from B**. Then it does the same for every file in B, looking in A.
+
+It only asks "is there a match?", not "how many?". If A has three copies of a photo and B has one, all three count as found.
+
+**An example.** Suppose the two folders contain:
+
+| Folder A | Folder B |
+| --- | --- |
+| `Site 1\RCNX0001.JPG`, 2,000,000 bytes | `Site 1\RCNX0001.JPG`, 2,000,000 bytes |
+| `Site 1\RCNX0002.JPG`, 2,100,000 bytes | `Site 1 checked\RCNX0002.JPG`, 2,100,000 bytes |
+| `Site 1\RCNX0003.JPG`, 1,900,000 bytes | `Site 1\RCNX0003.JPG`, 1,500,000 bytes |
+| `Site 1\RCNX0004.JPG`, 2,200,000 bytes | |
+
+Here is what happens to each photo in A:
+
+| Photo in A | Ignoring folder names | Same folder path | Why |
+| --- | --- | --- | --- |
+| `RCNX0001.JPG` | Found | Found | Same name, size and folder. |
+| `RCNX0002.JPG` | Found | Missing | Same name and size, but the folder was renamed. |
+| `RCNX0003.JPG` | Missing | Missing | Same name, but a different size. It could be a different photo, an edited one, or a copy that didn't finish. |
+| `RCNX0004.JPG` | Missing | Missing | Nothing in B has that name. |
+
+### Step 4: Add up the results for each folder
+
+Missing files are grouped by the folder they are in. "12 of 1,200 missing" counts only the files directly in that folder, not the ones in its subfolders, which have their own lines. A folder where every file was found is hidden and added to the "fully matched" count.
+
+### Step 5: Look for possible duplicates
+
+This step looks inside A on its own, then inside B on its own. It compares every pair of folders and lists the ones that share 10 or more files with the same name and size. It always ignores folder names, whichever way you chose to match. It never compares A with B, because that is what the other tabs are for.
+
+The PDF report counts duplicates differently. It counts every file that is stored more than once, even if two folders share only one. It leaves out empty files.
+
+### What it can't tell you
+
+Because it doesn't open the files, it can be wrong in two ways:
+
+- **It can say two files match when they are different.** They would need exactly the same name and size. This is unlikely for photos, because photo sizes vary a lot. It is much more likely for .wav files, as explained above.
+- **It can say a file is missing when it isn't.** This happens if the copy was renamed, edited, resized or converted.
+
+A damaged copy that kept its original size would also count as a match. To be certain that two files are identical, their contents have to be compared. The R script that comes with a [saved report](#save-a-report) does that before it deletes anything.
 
 ## Save a report
+
+**Copy results** copies a text summary that you can paste into an email or document. For something fuller, save a report.
 
 Press **Save report** and choose where to put it. Folder Compare makes a new folder there, named with the date and time, and opens it. It won't save inside either folder you compared. The new folder has three files:
 
@@ -145,14 +225,6 @@ It has some protections built in:
 - It saves a record of what it did next to the report.
 
 Checking contents means reading whole files, so it can be slow on a network drive. Try it on a small folder first, and make sure important files are backed up.
-
-### Things to keep in mind
-
-- A match means the file name and size are the same. That is strong evidence, but not proof, that two photos are identical. Cameras reuse names like RCNX0001.JPG. Don't delete photos based on this tool alone.
-- **Take care with .wav files.** Recorders often name files by date and time, and recordings of the same length are usually the same size. Two recorders on the same schedule can make different recordings that look like a match. For sound, **Same folder path, file name and size** is the safer choice, and folders listed as possible duplicates may just be two recorders on the same schedule.
-- If a photo is in A twice and in B once, it counts as found, not missing.
-- A photo that was renamed or edited will show as missing.
-- Shortcut links to other folders and the Recycle Bin are not compared. They are listed in the Skipped tab.
 
 ## If it doesn't open
 
