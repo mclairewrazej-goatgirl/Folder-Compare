@@ -1,4 +1,5 @@
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -301,6 +302,32 @@ class ReadingTests(TemporaryFolders):
         counts = []
         compare.scan_folder(self.a, progress=counts.append)
         self.assertEqual(counts[-1], 3)
+
+
+class NetworkPathTests(TemporaryFolders):
+    def test_drive_letters_that_are_not_on_a_network_stay_the_same(self):
+        self.assertEqual(compare.full_network_path(self.a), self.a)
+        self.assertEqual(compare.full_network_path("\\\\server\\share\\x"),
+                         "\\\\server\\share\\x")
+
+    @unittest.skipUnless(os.name == "nt", "needs Windows")
+    def test_mapped_drive_gives_the_full_address(self):
+        share = "\\\\localhost\\{}$".format(self.a[0])
+        letter = "Q:"
+        if subprocess.run(["net", "use", letter, share, "/persistent:no"],
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT).returncode:
+            self.skipTest("this computer doesn't allow a practice network drive")
+        self.addCleanup(subprocess.run, ["net", "use", letter, "/delete", "/y"],
+                        stdout=subprocess.PIPE)
+        self.add(self.a, "Site 1/RCNX0001.JPG")
+        mapped = letter + self.a[2:]
+        self.assertTrue(os.path.isdir(mapped))
+        full = compare.full_network_path(mapped)
+        self.assertEqual(full.lower(), (share + self.a[2:]).lower())
+        self.assertEqual(compare.scan_folder(full).count, 1)
+        self.assertIn("same folder", compare.overlap_warning(mapped, full))
+        with mock.patch("compare.os.path.isdir", return_value=False):
+            self.assertEqual(compare.full_network_path(mapped), mapped)
 
 
 class OverlapTests(TemporaryFolders):

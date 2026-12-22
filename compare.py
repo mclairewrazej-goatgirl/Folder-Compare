@@ -282,6 +282,32 @@ def compare_scans(scan_a, scan_b, same_path=False, file_type="photos", cancelled
 
 # --------------------------------------------------- checking the two folders
 
+def _network_share(drive):
+    """Ask Windows where a drive letter really points: "M:" gives "\\\\server\\share"."""
+    import ctypes
+    size = ctypes.c_ulong(1024)
+    share = ctypes.create_unicode_buffer(size.value)
+    failed = ctypes.windll.mpr.WNetGetConnectionW(
+        ctypes.c_wchar_p(drive), share, ctypes.byref(size))
+    return "" if failed else share.value
+
+
+def full_network_path(path):
+    """Swap a network drive's letter for its full address.
+
+    A letter like M: can mean different places on different computers, so the full
+    address is clearer in a report. Other paths are returned as they are.
+    """
+    if os.name != "nt" or path[1:3] != ":\\":
+        return path
+    share = _network_share(path[:2])
+    if not share:
+        return path  # a drive in or plugged into this computer
+    full = os.path.join(share, path[3:])
+    # Now and then only the letter works, for example with a different sign-in.
+    return full if os.path.isdir(full) else path
+
+
 def is_inside_or_same(path, folder):
     """True if path is folder, or is somewhere inside it."""
     path = os.path.realpath(path)

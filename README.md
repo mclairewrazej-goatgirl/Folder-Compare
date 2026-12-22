@@ -4,6 +4,29 @@ Folder Compare looks at the photos or .wav sound recordings in two folders and s
 
 **It never changes the files you compare.** It only reads the lists of file names and sizes. It does not open, move, rename, delete or save anything in those folders. If you save a report, it comes with an optional R script that *can* copy, move or delete files, but only if you choose to run it.
 
+## On this page
+
+- [What you need](#what-you-need)
+- [Set it up](#set-it-up)
+  - [With Git (recommended)](#with-git-recommended)
+  - [Without Git](#without-git)
+  - [When it opens](#when-it-opens)
+- [Get updates and send changes](#get-updates-and-send-changes)
+- [Compare two folders](#compare-two-folders)
+- [What the results mean](#what-the-results-mean)
+  - [Things to keep in mind](#things-to-keep-in-mind)
+- [How the comparison works](#how-the-comparison-works)
+  - [Step 1: List the files in each folder](#step-1-list-the-files-in-each-folder)
+  - [Step 2: Decide what counts as a match](#step-2-decide-what-counts-as-a-match)
+  - [Step 3: Look for each file in the other folder](#step-3-look-for-each-file-in-the-other-folder)
+  - [Step 4: Add up the results for each folder](#step-4-add-up-the-results-for-each-folder)
+  - [Step 5: Look for possible duplicates](#step-5-look-for-possible-duplicates)
+  - [What it can't tell you](#what-it-cant-tell-you)
+- [Save a report](#save-a-report)
+  - [Copy, move or delete files with R](#copy-move-or-delete-files-with-r)
+- [If it doesn't open](#if-it-doesnt-open)
+- [For anyone changing the code](#for-anyone-changing-the-code)
+
 ## What you need
 
 - A Windows computer with Anaconda (or Miniconda) installed.
@@ -90,7 +113,7 @@ The email is saved with your changes, where anyone can see it. To keep yours pri
 
 For exactly what it checks, see [How the comparison works](#how-the-comparison-works).
 
-1. Use **Browse** to choose Folder A and Folder B. Subfolders are included. Your choices are remembered for next time.
+1. Use **Browse** to choose Folder A and Folder B. Subfolders are included. Your choices are remembered for next time. If you choose a folder on a network drive, the drive letter (like `M:`) is swapped for its full address (like `\\server\share`), so the path in your report means the same thing on every computer.
 2. Choose how to match photos:
    - **File name and size, ignoring folder names.** The usual choice. It still finds photos that were moved to a different folder or whose folder was renamed.
    - **Same folder path, file name and size.** Stricter. The photo must also be in the same subfolder in both places.
@@ -198,7 +221,7 @@ Press **Save report** and choose where to put it. Folder Compare makes a new fol
 | File | What it's for |
 | --- | --- |
 | **Report.pdf** | A summary to read or share: results, totals, what is in each folder, files by year, and likely duplicates. |
-| **File list.csv** | Every file in both folders, with its result, size, year and where its match is. Open it in Excel or R and filter the columns. |
+| **File list.csv** | Every file in both folders, with its full file path, result, size, year and where its match is. Open it in Excel or R and filter the columns. |
 | **Copy move or delete files.R** | An R script that acts on the files in the list. See below. |
 
 Excel can only show 1,048,576 rows. If your list is longer, use R to read it. The PDF can only show Western letters, so other alphabets appear as question marks. The CSV shows them all.
