@@ -60,10 +60,11 @@ def copy_text(root, text):
     """Put text on the clipboard, and keep it there after this program closes."""
     if os.name == "nt":
         # Text copied by tkinter vanishes from the Windows clipboard when the
-        # window closes, so use Windows' own copying tool instead.
+        # window closes, so use Windows' own copying tool instead. It is given
+        # utf-16-le because plain utf-16 adds an invisible character at the start.
         clip = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "clip.exe")
         try:
-            subprocess.run([clip], input=text.encode("utf-16"), check=True, timeout=30,
+            subprocess.run([clip], input=text.encode("utf-16-le"), check=True, timeout=30,
                            creationflags=subprocess.CREATE_NO_WINDOW)
             return
         except (OSError, subprocess.SubprocessError):
