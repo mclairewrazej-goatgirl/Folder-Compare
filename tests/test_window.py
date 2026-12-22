@@ -147,7 +147,7 @@ class WindowTests(unittest.TestCase):
             job.join(5)
         self.assertFalse(job.is_alive())
         self.assertIsNone(self.app.result)
-        self.assertIn("Cancelled", self.app.status.get())
+        self.assertEqual(self.app.headline.get(), "Cancelled")
         self.compare(self.a, self.b)  # and it can be used again afterwards
         self.assertIsNotNone(self.app.result)
 
