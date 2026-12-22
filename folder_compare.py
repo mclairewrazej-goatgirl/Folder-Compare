@@ -13,6 +13,7 @@ import tkinter as tk
 from tkinter import filedialog, font, messagebox, ttk
 
 import compare
+import report
 
 APP_NAME = "Folder Compare"
 ROWS_AT_A_TIME = 500
@@ -131,6 +132,31 @@ class Job(threading.Thread):
             self.error = "This computer ran out of memory. Try comparing smaller folders."
         except Exception as error:
             self.error = "Something went wrong, so there are no results.\n\n{}: {}".format(
+                type(error).__name__, error)
+
+
+class SaveJob(threading.Thread):
+    """Saves the report, CSV and R script in the background."""
+
+    def __init__(self, result, parent):
+        super().__init__(daemon=True)
+        self.result = result
+        self.parent = parent
+        self.stop = threading.Event()
+        self.folder = None
+        self.error = None
+
+    def run(self):
+        try:
+            self.folder = report.save_all(self.result, self.parent, self.stop.is_set)
+        except compare.Cancelled:
+            pass
+        except report.CannotSave as error:
+            self.error = str(error)
+        except MemoryError:
+            self.error = "This computer ran out of memory, so nothing was saved."
+        except Exception as error:
+            self.error = "The report could not be saved.\n\n{}: {}".format(
                 type(error).__name__, error)
 
 
@@ -312,6 +338,7 @@ class App(ttk.Frame):
         self.root = root
         self.job = None
         self.result = None
+        self.save_place = None
         root.title(APP_NAME)
         root.protocol("WM_DELETE_WINDOW", self._close)
         self.pack(fill="both", expand=True)
@@ -427,9 +454,14 @@ class App(ttk.Frame):
         middle.pack(fill="x", pady=px(self, 10))
         copying = ttk.Frame(middle)
         copying.pack(side="right", anchor="n")
-        self.copy_button = ttk.Button(copying, text="Copy results", command=self.copy,
+        buttons = ttk.Frame(copying)
+        buttons.pack(anchor="e")
+        self.copy_button = ttk.Button(buttons, text="Copy results", command=self.copy,
                                       state="disabled")
-        self.copy_button.pack(anchor="e")
+        self.copy_button.pack(side="left", padx=(0, px(self, 8)))
+        self.save_button = ttk.Button(buttons, text="Save report...", command=self.save,
+                                      state="disabled")
+        self.save_button.pack(side="left")
         ttk.Label(copying, textvariable=self.notice, style="Good.TLabel").pack(
             anchor="e", pady=(px(self, 4), 0))
         self.sentence = ttk.Label(middle, style="Sentence.TLabel")
@@ -455,7 +487,7 @@ class App(ttk.Frame):
     def _rewrap(self, event):
         self.note.configure(wraplength=event.width - px(self, 50))
         for label in (self.sentence, self.used):  # these share a row with Copy results
-            label.configure(wraplength=event.width - px(self, 330))
+            label.configure(wraplength=event.width - px(self, 360))
 
     # ---- buttons
 
@@ -504,9 +536,13 @@ class App(ttk.Frame):
             return
         # Don't wait for the background work: a slow network drive could take a
         # while to answer. It stops by itself, and its results are ignored.
+        saving = isinstance(self.job, SaveJob)
         self.job.stop.set()
         self.job = None
         self._set_running(False)
+        if saving:
+            self.notice.set("Cancelled. Nothing was saved.")
+            return
         self.headline.set("Cancelled")
         self.status.set("There are no results because the comparison did not finish.")
 
@@ -514,6 +550,41 @@ class App(ttk.Frame):
         if self.result:
             copy_text(self.root, compare.summary_text(self.result))
             self.notice.set("Copied. You can now paste the results.")
+
+    def save(self):
+        if self.job or not self.result:
+            return
+        documents = os.path.join(os.path.expanduser("~"), "Documents")
+        start = self.save_place or (documents if os.path.isdir(documents) else None)
+        chosen = filedialog.askdirectory(
+            parent=self.root, title="Choose where to save the report", mustexist=True,
+            initialdir=start)
+        if not chosen:
+            return
+        self.save_place = os.path.normpath(chosen)
+        self.job = SaveJob(self.result, self.save_place)
+        self._set_running(True)
+        self.notice.set("Saving...")
+        self.job.start()
+        self._check_save(self.job)
+
+    def _check_save(self, job):
+        if job is not self.job:
+            return  # it was cancelled
+        if job.is_alive():
+            self.after(100, self._check_save, job)
+            return
+        self.job = None
+        self._set_running(False)
+        if job.error:
+            messagebox.showwarning(APP_NAME, job.error)
+            return
+        self.notice.set("Saved. The folder is opening.")
+        self.open_folder(job.folder)
+        if self.result.scan_a.count + self.result.scan_b.count >= report.EXCEL_ROWS:
+            messagebox.showinfo(APP_NAME, (
+                "The file list has more rows than Excel can show, so Excel will leave some "
+                "out. R can read all of it."))
 
     def open_folder(self, path):
         try:
@@ -529,6 +600,8 @@ class App(ttk.Frame):
     def _close(self):
         if self.job:
             self.job.stop.set()
+            if isinstance(self.job, SaveJob):
+                self.job.join(5)  # time to clear away the unfinished files
         self.root.destroy()
 
     # ---- while it runs, and when it finishes
@@ -537,7 +610,8 @@ class App(ttk.Frame):
         for control in self.controls:
             control.configure(state="disabled" if running else "normal")
         self.cancel_button.configure(state="normal" if running else "disabled")
-        self.copy_button.configure(state="normal" if self.result else "disabled")
+        for button in (self.copy_button, self.save_button):
+            button.configure(state="normal" if self.result and not running else "disabled")
         self.notice.set("")
         if running:
             self.bar.pack()
