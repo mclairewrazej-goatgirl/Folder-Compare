@@ -6,16 +6,83 @@ Folder Compare looks at the photos or .wav sound recordings in two folders and s
 
 ## What you need
 
-A Windows computer with Anaconda (or Miniconda) installed. There is nothing else to install.
+- A Windows computer with Anaconda (or Miniconda) installed.
+- [Git for Windows](https://git-scm.com/download/win), if you want to get updates or send changes. The standard choices in the installer are fine.
 
-## Download and open it
+## Set it up
+
+There are two ways to get Folder Compare. Use Git if you can: it stays connected to GitHub, so updating takes one command.
+
+### With Git (recommended)
+
+You only do this once. Open **Command Prompt** from the Start menu and run these lines one at a time:
+
+```
+mkdir "%USERPROFILE%\NotSynced\GitHub"
+cd /d "%USERPROFILE%\NotSynced\GitHub"
+git clone https://github.com/mclairewrazej-goatgirl/Folder-Compare.git
+```
+
+If the first line says the folder already exists, that's fine. Carry on. If you keep your projects somewhere else, use that folder instead, but keep it out of OneDrive, because OneDrive and Git don't get along.
+
+Then open the new `Folder-Compare` folder and double-click **Start Folder Compare**. To make it easy to find, right-click that file and choose **Send to > Desktop (create shortcut)**. On Windows 11, click **Show more options** first.
+
+### Without Git
+
+This gives you a plain copy that can't pull or push. To update it, you download it again.
 
 1. On this page, click the green **Code** button, then **Download ZIP**.
 2. Find the ZIP file in your Downloads folder. Right-click it and choose **Extract All**. This step matters: it won't run from inside the ZIP.
 3. Open the new folder and double-click **Start Folder Compare**.
 4. Windows may warn you about a file from the internet. If you're happy to go ahead, click **More info**, then **Run anyway**.
 
+### When it opens
+
 A black window opens first, then Folder Compare. Leave the black window open while you work. It closes by itself.
+
+## Get updates and send changes
+
+This needs the Git setup above. Close Folder Compare first, then open Command Prompt and go to the project folder:
+
+```
+cd /d "%USERPROFILE%\NotSynced\GitHub\Folder-Compare"
+```
+
+**To get the newest version (pull):**
+
+```
+git pull
+```
+
+"Already up to date" means you have the newest version.
+
+**To send your changes to GitHub (push):** pull first, make your changes, and open Folder Compare to check that it still works. Then run:
+
+```
+git status
+git add .
+git commit -m "Describe what you changed"
+git push
+```
+
+`git status` lists the files you changed. Check that list before you go on, because this repo is public. Don't put photos, recordings or copied results in this folder.
+
+The first time you push, a window may ask you to sign in to GitHub. Choose **Sign in with your browser**. Pushing only works if you own this repo or have been given access to it. Anyone can pull.
+
+**If Git asks who you are** when you commit, run these two lines with your own details, then commit again:
+
+```
+git config --global user.name "Your Name"
+git config --global user.email "you@example.com"
+```
+
+The email is saved with your changes, where anyone can see it. To keep yours private, use the "noreply" address shown in your [GitHub email settings](https://github.com/settings/emails).
+
+**If a pull or push is refused,** nothing is lost:
+
+- "Your local changes would be overwritten": you changed a file that also changed on GitHub. Run the `git add .` and `git commit` lines above, then `git pull` again.
+- "Updates were rejected": GitHub has something newer. Run `git pull`, then `git push` again.
+- "CONFLICT": the same lines were changed in both places. Run `git merge --abort` to go back to how things were before the pull, then ask for help.
 
 ## Compare two folders
 
@@ -54,7 +121,7 @@ The wording changes to match the file types you chose. This table uses photos as
 
 ## If it doesn't open
 
-The black window stays open and says what went wrong. The most common causes are running it from inside the ZIP file (see step 2 above) and Anaconda being installed in an unusual place.
+The black window stays open and says what went wrong. The most common causes are running it from inside the ZIP file (use **Extract All** first) and Anaconda being installed in an unusual place.
 
 ## For anyone changing the code
 
