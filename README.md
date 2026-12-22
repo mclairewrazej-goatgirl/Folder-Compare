@@ -221,7 +221,7 @@ Press **Save report** and choose where to put it. Folder Compare makes a new fol
 | File | What it's for |
 | --- | --- |
 | **Report.pdf** | A summary to read or share: results, totals, what is in each folder, files by year, and likely duplicates. |
-| **File list.csv** | Every file in both folders, with its result, size, year and where its match is. Open it in Excel or R and filter the columns. |
+| **File list.csv** | Every file in both folders, with its full file path, result, size, year and where its match is. Open it in Excel or R and filter the columns. |
 | **Copy move or delete files.R** | An R script that acts on the files in the list. See below. |
 
 Excel can only show 1,048,576 rows. If your list is longer, use R to read it. The PDF can only show Western letters, so other alphabets appear as question marks. The CSV shows them all.

@@ -19,7 +19,8 @@ R_TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "r_templat
 EXCEL_ROWS = 1048576
 
 CSV_COLUMNS = ["Folder", "Missing", "Result", "Collection", "Subfolder", "File",
-               "Size_bytes", "Year", "Copies_in_same_folder", "Found_in_other_folder", "Notes"]
+               "Size_bytes", "Year", "Copies_in_same_folder", "Full_path",
+               "Found_in_other_folder", "Notes"]
 
 SAME = "Same place in both"
 MOVED = "Different subfolder, same name and size"
@@ -111,7 +112,7 @@ class _Index:
         return found if isinstance(found, list) else [] if found is None else [found]
 
 
-def _write_side(letter, scan, own, other, same_path, writer, check):
+def _write_side(letter, scan, other_scan, own, other, same_path, writer, check):
     """Write one folder's files to the CSV, adding them up for the PDF on the way."""
     totals = Totals()
     latest = datetime.date.today().year + 1
@@ -150,7 +151,9 @@ def _write_side(letter, scan, own, other, same_path, writer, check):
             writer.writerow([
                 letter, "Yes" if missing else "No", result, compare.display(collection),
                 compare.display(folder), compare.display(photo.name), photo.size, year, copies,
-                "" if match is None else compare.display(os.path.join(match, photo.name)),
+                compare.display(os.path.join(scan.full_path(folder), photo.name)),
+                "" if match is None else
+                compare.display(os.path.join(other_scan.full_path(match), photo.name)),
                 "; ".join(notes)])
 
     for (name, size), folders in own.places.items():
@@ -175,8 +178,10 @@ def write_csv(path, result, check):
         writer = csv.writer(file)
         writer.writerow(CSV_COLUMNS)
         return (
-            _write_side("A", result.scan_a, index_a, index_b, result.same_path, writer, check),
-            _write_side("B", result.scan_b, index_b, index_a, result.same_path, writer, check))
+            _write_side("A", result.scan_a, result.scan_b, index_a, index_b,
+                        result.same_path, writer, check),
+            _write_side("B", result.scan_b, result.scan_a, index_b, index_a,
+                        result.same_path, writer, check))
 
 
 # --------------------------------------------------------------------- the PDF

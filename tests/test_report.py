@@ -60,7 +60,9 @@ class ReportTests(SavedReport):
             self.assertEqual(found["resized.jpg"]["Result"], report.RESIZED)
             self.assertEqual(found["moved.jpg"]["Result"], report.MOVED)
             self.assertEqual(found["moved.jpg"]["Found_in_other_folder"],
-                             os.path.join("Other", "moved.jpg"))
+                             os.path.join(self.b, "Other", "moved.jpg"))
+            self.assertEqual(found["moved.jpg"]["Full_path"],
+                             os.path.join(self.a, "Site 1", "moved.jpg"))
             self.assertIn("Empty file", found["empty.jpg"]["Notes"])
             only = [row for row in found.values() if row["File"].startswith("only")][0]
             self.assertEqual((only["Result"], only["Year"]), ("Only in A", "2019"))
