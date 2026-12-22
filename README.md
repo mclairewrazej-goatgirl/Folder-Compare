@@ -11,7 +11,7 @@ Folder Compare looks at the photos or .wav sound recordings in two folders and s
   - [With Git (recommended)](#with-git-recommended)
   - [Without Git](#without-git)
   - [When it opens](#when-it-opens)
-- [Get updates and send changes](#get-updates-and-send-changes)
+- [Get updates](#get-updates)
 - [Compare two folders](#compare-two-folders)
 - [What the results mean](#what-the-results-mean)
   - [Things to keep in mind](#things-to-keep-in-mind)
@@ -30,7 +30,7 @@ Folder Compare looks at the photos or .wav sound recordings in two folders and s
 ## What you need
 
 - A Windows computer with Anaconda (or Miniconda) installed.
-- [Git for Windows](https://git-scm.com/download/win), if you want to get updates or send changes. The standard choices in the installer are fine.
+- [Git for Windows](https://git-scm.com/download/win), if you want updates to arrive by themselves. The standard choices in the installer are fine.
 
 ## Set it up
 
@@ -52,7 +52,7 @@ Then open the new `Folder-Compare` folder and double-click **Start Folder Compar
 
 ### Without Git
 
-This gives you a plain copy that can't update itself, pull or push. To update it, you download it again.
+This gives you a plain copy that can't update itself. To update it, you download it again.
 
 1. On this page, click the green **Code** button, then **Download ZIP**.
 2. Find the ZIP file in your Downloads folder. Right-click it and choose **Extract All**. This step matters: it won't run from inside the ZIP.
@@ -63,51 +63,20 @@ This gives you a plain copy that can't update itself, pull or push. To update it
 
 A black window opens first, then Folder Compare. Leave the black window open while you work. It closes by itself.
 
-## Get updates and send changes
+## Get updates
 
-If you set it up with Git, **Start Folder Compare** gets the newest version from GitHub each time you open it. If you're offline, or you have changes of your own that clash, it opens the version you already have. It never overwrites or sends your changes.
+If you set it up with Git, **Start Folder Compare** gets the newest version from GitHub each time you open it. If you're offline, or you have edited its files, it opens the version you already have. It only ever downloads. It never sends anything to GitHub.
 
-You can also do it by hand, which shows what went wrong if an update didn't work. Close Folder Compare first, then open Command Prompt and go to the project folder:
+You can also do it by hand, which shows what went wrong if an update didn't work. Close Folder Compare, open Command Prompt and run:
 
 ```
 cd /d "%USERPROFILE%\NotSynced\GitHub\Folder-Compare"
-```
-
-**To get the newest version (pull):**
-
-```
 git pull
 ```
 
 "Already up to date" means you have the newest version.
 
-**To send your changes to GitHub (push):** pull first, make your changes, and open Folder Compare to check that it still works. Then run:
-
-```
-git status
-git add .
-git commit -m "Describe what you changed"
-git push
-```
-
-`git status` lists the files you changed. Check that list before you go on, because this repo is public. Don't put photos, recordings or saved reports in this folder.
-
-The first time you push, a window may ask you to sign in to GitHub. Choose **Sign in with your browser**. Pushing only works if you own this repo or have been given access to it. Anyone can pull.
-
-**If Git asks who you are** when you commit, run these two lines with your own details, then commit again:
-
-```
-git config --global user.name "Your Name"
-git config --global user.email "you@example.com"
-```
-
-The email is saved with your changes, where anyone can see it. To keep yours private, use the "noreply" address shown in your [GitHub email settings](https://github.com/settings/emails).
-
-**If a pull or push is refused,** nothing is lost:
-
-- "Your local changes would be overwritten": you changed a file that also changed on GitHub. Run the `git add .` and `git commit` lines above, then `git pull --no-rebase --no-edit`, which combines the two versions.
-- "Updates were rejected": GitHub has something newer. Run `git pull --no-rebase --no-edit`, then `git push` again.
-- "CONFLICT": the same lines were changed in both places. Run `git merge --abort` to go back to how things were before the pull, then ask for help.
+If it says "Your local changes would be overwritten", or that it can't combine the two versions, someone has edited the files on your computer. Rename your `Folder-Compare` folder to keep it, then follow [With Git](#with-git-recommended) again to get a fresh copy.
 
 ## Compare two folders
 
