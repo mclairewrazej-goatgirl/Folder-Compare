@@ -93,20 +93,24 @@ def copy_text(root, text):
 class Job(threading.Thread):
     """Runs one comparison in the background so the window never freezes."""
 
-    def __init__(self, folder_a, folder_b, same_path, file_type):
+    def __init__(self, folder_a, folder_b, match_by, file_type):
         super().__init__(daemon=True)
         self.folder_a = folder_a
         self.folder_b = folder_b
-        self.same_path = same_path
+        self.match_by = match_by
         self.file_type = file_type
         self.stop = threading.Event()
         self.stage = "Starting"
         self.count = 0
+        self.reading = (1, 0, 0, 0, 0)  # what compare.read_contents reports
         self.result = None
         self.error = None
 
     def _progress(self, count):
         self.count = count
+
+    def _read_progress(self, *numbers):
+        self.reading = numbers
 
     def _scan(self, letter, folder):
         self.count = 0
@@ -123,9 +127,12 @@ class Job(threading.Thread):
         try:
             scan_a = self._scan("A", self.folder_a)
             scan_b = self._scan("B", self.folder_b)
+            if self.match_by == "contents":
+                self.stage = "Reading"
+                compare.read_contents(scan_a, scan_b, self._read_progress, self.stop.is_set)
             self.stage = "Comparing"
             self.result = compare.compare_scans(
-                scan_a, scan_b, self.same_path, self.file_type, self.stop.is_set)
+                scan_a, scan_b, self.match_by, self.file_type, self.stop.is_set)
         except (compare.Cancelled, compare.FolderUnreadable):
             pass
         except MemoryError:
@@ -346,7 +353,7 @@ class App(ttk.Frame):
         folder_a, folder_b = load_settings()
         self.folder_a = tk.StringVar(value=folder_a)
         self.folder_b = tk.StringVar(value=folder_b)
-        self.same_path = tk.BooleanVar(value=False)
+        self.match_by = tk.StringVar(value="name")
         self.file_type = tk.StringVar(value="photos")
         self.headline = tk.StringVar(value="Ready when you are")
         self.status = tk.StringVar(value="Choose two folders above, then press Compare.")
@@ -396,9 +403,8 @@ class App(ttk.Frame):
             self.controls += [entry, button]
 
         for row, label, variable, options in (
-                (2, "Match by", self.same_path,
-                 (("File name and size, ignoring folder names", False),
-                  ("Same folder path, file name and size", True))),
+                (2, "Match by", self.match_by,
+                 [(label, name) for name, label in compare.MATCH_BY.items()]),
                 (3, "File types", self.file_type,
                  [(kind.label, name) for name, kind in compare.FILE_TYPES.items()])):
             ttk.Label(choices, text=label, style="CardBold.TLabel").grid(
@@ -482,7 +488,8 @@ class App(ttk.Frame):
         self.tabs.add(self.skipped, text="Skipped")
 
     def _show_note(self):
-        self.note.configure(text=compare.matching_note(self.file_type.get()))
+        self.note.configure(text=compare.matching_note(
+            self.file_type.get(), self.match_by.get()))
 
     def _rewrap(self, event):
         self.note.configure(wraplength=event.width - px(self, 50))
@@ -528,7 +535,7 @@ class App(ttk.Frame):
         self.status.set("")
         self.message.pack(fill="both", expand=True, pady=(px(self, 12), 0))
         self._set_running(True)
-        self.job = Job(folders[0], folders[1], self.same_path.get(), self.file_type.get())
+        self.job = Job(folders[0], folders[1], self.match_by.get(), self.file_type.get())
         self.job.start()
         self._check_job(self.job)
 
@@ -628,6 +635,16 @@ class App(ttk.Frame):
             if job.stage == "Comparing":
                 self.headline.set("Comparing the two folders")
                 self.status.set("Almost done")
+            elif job.stage == "Reading":
+                step, files, all_files, read, all_bytes = job.reading
+                if step == 1:
+                    self.headline.set("{:,} of {:,} files checked".format(files, all_files))
+                    self.status.set("Step 1 of 2: a quick look at files that are the same size")
+                else:
+                    self.headline.set("{:,.1f} of {:,.1f} GB read".format(
+                        read / 1e9, all_bytes / 1e9))
+                    self.status.set("Step 2 of 2: reading likely matches from start to finish. "
+                                    "This can take a while.")
             else:
                 word = compare.FILE_TYPES[job.file_type].word + "s"
                 self.headline.set("{:,} {} so far".format(job.count, word))

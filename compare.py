@@ -1,12 +1,16 @@
 """The comparing logic for Folder Compare. The window is in folder_compare.py.
 
-This file only ever lists folders. It never opens, changes, moves or deletes
-anything: the only information it uses is each file's name and size.
+This file never changes, moves or deletes anything. Normally it only lists folders,
+and uses each file's name and size. It reads inside files only when the user chooses
+to match by exact contents.
 """
 
+import hashlib
 import os
 import stat
+import threading
 from collections import Counter, namedtuple
+from concurrent.futures import ThreadPoolExecutor
 
 FileType = namedtuple("FileType", "label extensions word looked_at")
 # In the code below, "photo" means any file of the chosen type.
@@ -21,13 +25,25 @@ FILE_TYPES = {
 PHOTO_EXTENSIONS = FILE_TYPES["photos"].extensions
 DUPLICATE_MINIMUM = 10
 
+# The ways to decide that two files match, with the label for each.
+MATCH_BY = {
+    "name": "File name and size, ignoring folder names",
+    "path": "Same folder path, file name and size",
+    "contents": "Exact contents (slow)",
+}
+
 NOT_PROOF_NOTE = (
     "Files are matched by name and size. That is strong evidence, but not proof, "
     "that two files are identical. Cameras reuse names like RCNX0001.JPG."
 )
 SOUND_NOTE = (
     "Take care with sound: recorders on the same schedule can make different recordings "
-    "with the same name and size. \"Same folder path\" is the safer choice for .wav files."
+    "with the same name and size. \"Same folder path\" or \"Exact contents\" is safer for .wav files."
+)
+CONTENTS_NOTE = (
+    "Exact contents reads files as well as listing them, so it can take hours on large or "
+    "network folders. Files match only if everything inside them is identical, whatever "
+    "their names are."
 )
 
 _CHECK_EVERY = 1000  # files between progress updates and cancel checks
@@ -42,6 +58,10 @@ DuplicatePair = namedtuple("DuplicatePair", "folder_1 folder_2 shared total_1 to
 
 class Cancelled(Exception):
     """The user pressed Cancel."""
+
+
+class _CannotRead(Exception):
+    """One file's contents could not be checked."""
 
 
 class FolderUnreadable(Exception):
@@ -60,6 +80,20 @@ class Scan:
         self.folders = {}
         self.count = 0
         self.skipped = []
+        self.contents = None  # {folder: {name: fingerprint}} once contents are read
+
+    def key(self, folder, photo):
+        """Two photos match if their keys are equal. The second part is always the size."""
+        if self.contents is None or photo.size == 0:
+            return (photo.name.lower(), photo.size)
+        fingerprint = self.contents[folder][photo.name]
+        if fingerprint is None:  # not read, so it can only ever match itself
+            fingerprint = (self.root, folder, photo.name)
+        return (fingerprint, photo.size)
+
+    def was_read(self, folder, photo):
+        return (self.contents is None or photo.size == 0
+                or self.contents[folder][photo.name] is not None)
 
     def full_path(self, folder):
         return os.path.join(self.root, folder) if folder else self.root
@@ -75,11 +109,11 @@ class Side:
 
 
 class Comparison:
-    def __init__(self, scan_a, scan_b, same_path, file_type,
+    def __init__(self, scan_a, scan_b, match_by, file_type,
                  missing_from_b, missing_from_a, duplicates_a, duplicates_b):
         self.scan_a = scan_a
         self.scan_b = scan_b
-        self.same_path = same_path
+        self.match_by = match_by
         self.file_type = file_type
         self.word = FILE_TYPES[file_type].word
         self.missing_from_b = missing_from_b
@@ -194,23 +228,124 @@ def scan_folder(root, extensions=PHOTO_EXTENSIONS, progress=_ignore, cancelled=_
     return scan
 
 
+# -------------------------------------------------------- reading the contents
+
+QUICK_BYTES = 64 * 1024
+_BLOCK = 4 * 1024 * 1024
+# OneDrive and similar "online-only" files: opening one would download it.
+_ONLINE_ONLY = 0x1000 | 0x40000 | 0x400000
+
+
+def _fingerprint(path, size, most, count_bytes, cancelled):
+    """Hash a file, or just its first part if it is longer than most bytes."""
+    if os.name == "nt":
+        path = windows_long_path(path)
+    try:
+        if getattr(os.stat(path), "st_file_attributes", 0) & _ONLINE_ONLY:
+            raise _CannotRead("Online only, so its contents were not checked. "
+                              "Checking them would have downloaded it")
+        total = 0
+        digest = hashlib.blake2b(digest_size=16)
+        with open(path, "rb", buffering=0) as file:
+            while total < most:
+                if cancelled():
+                    raise Cancelled()
+                block = file.read(min(_BLOCK, most - total))
+                if not block:
+                    break
+                digest.update(block)
+                total += len(block)
+                count_bytes(len(block))
+    except OSError as error:
+        raise _CannotRead("Contents could not be checked: " + _reason(error)) from error
+    if total != min(size, most):
+        raise _CannotRead("Contents could not be checked: the file changed during the "
+                          "comparison")
+    return digest.digest()
+
+
+def read_contents(scan_a, scan_b, progress=lambda *numbers: None, cancelled=_never):
+    """Give every photo a fingerprint of its contents (a BLAKE2 hash).
+
+    Only identical files have the same fingerprint. To save time:
+      - a file whose size is unique can't match anything, so it isn't opened
+      - step 1 reads just the start of the others, which is enough to tell most apart
+      - step 2 reads the whole of any that still look the same
+
+    progress is called with: step, files done, files to do, bytes done, bytes to do.
+    """
+    sizes = Counter()
+    for scan in (scan_a, scan_b):
+        for photos in scan.folders.values():
+            sizes.update(photo.size for photo in photos)
+
+    waiting = []
+    for scan in (scan_a, scan_b):
+        scan.contents = {}
+        for folder, photos in scan.folders.items():
+            if cancelled():
+                raise Cancelled()
+            known = scan.contents[folder] = {}
+            for photo in photos:
+                known[photo.name] = b"unique size"
+                if photo.size and sizes[photo.size] > 1:
+                    waiting.append((scan, folder, photo))
+
+    lock = threading.Lock()
+
+    def run(step, files, most, workers):
+        done_bytes = 0
+        all_bytes = sum(min(photo.size, most) for _, _, photo in files)
+        done_files = 0
+
+        def count_bytes(number):
+            nonlocal done_bytes
+            with lock:
+                done_bytes += number
+                progress(step, done_files, len(files), done_bytes, all_bytes)
+
+        def read(item):
+            scan, folder, photo = item
+            path = os.path.join(scan.full_path(folder), photo.name)
+            try:
+                return _fingerprint(path, photo.size, most, count_bytes, cancelled), None
+            except _CannotRead as error:
+                return None, Skipped(path, str(error))
+
+        progress(step, 0, len(files), 0, all_bytes)
+        with ThreadPoolExecutor(workers) as pool:
+            for start in range(0, len(files), 256):
+                some = files[start:start + 256]
+                for (scan, folder, photo), (fingerprint, problem) in zip(
+                        some, pool.map(read, some)):
+                    scan.contents[folder][photo.name] = fingerprint
+                    if problem:
+                        scan.skipped.append(problem)
+                    done_files += 1
+
+    # Many small reads go faster side by side. Long ones don't, on an ordinary drive.
+    run(1, waiting, QUICK_BYTES, 8)
+    alike = Counter(scan.key(folder, photo) for scan, folder, photo in waiting)
+    run(2, [(scan, folder, photo) for scan, folder, photo in waiting
+            if photo.size > QUICK_BYTES and alike[scan.key(folder, photo)] > 1],
+        float("inf"), 2)
+
+
 # --------------------------------------------------------------- comparing
 
-def _key(photo):
-    return (photo.name.lower(), photo.size)
-
-
-def _find_missing(here, there, same_path, cancelled):
+def _find_missing(here, there, match_by, cancelled):
     """Find the photos in one scan that have no match in the other."""
+    same_path = match_by == "path"
     everything = set()
     by_folder = {}
     for folder, photos in there.folders.items():
         if cancelled():
             raise Cancelled()
+        keys = (there.key(folder, photo) for photo in photos)
         if same_path:
-            by_folder.setdefault(folder.lower(), set()).update(map(_key, photos))
+            by_folder.setdefault(folder.lower(), set()).update(keys)
         else:
-            everything.update(map(_key, photos))
+            everything.update(keys)
 
     results = []
     matched = 0
@@ -218,9 +353,9 @@ def _find_missing(here, there, same_path, cancelled):
         if cancelled():
             raise Cancelled()
         found = by_folder.get(folder.lower(), ()) if same_path else everything
-        missing = [photo for photo in photos if _key(photo) not in found]
+        missing = [photo for photo in photos if here.key(folder, photo) not in found]
         if missing:
-            missing.sort(key=_key)
+            missing.sort(key=lambda photo: (photo.name.lower(), photo.size))
             results.append(FolderMissing(folder, missing, len(photos)))
         else:
             matched += 1
@@ -237,7 +372,7 @@ def find_duplicate_folders(scan, minimum=DUPLICATE_MINIMUM, cancelled=_never):
     for number, folder in enumerate(folders):
         if cancelled():
             raise Cancelled()
-        for key in set(map(_key, scan.folders[folder])):
+        for key in {scan.key(folder, photo) for photo in scan.folders[folder]}:
             first = where.setdefault(key, number)
             if isinstance(first, list):
                 first.append(number)
@@ -270,11 +405,14 @@ def find_duplicate_folders(scan, minimum=DUPLICATE_MINIMUM, cancelled=_never):
     return pairs
 
 
-def compare_scans(scan_a, scan_b, same_path=False, file_type="photos", cancelled=_never):
+def compare_scans(scan_a, scan_b, match_by="name", file_type="photos", cancelled=_never):
+    """Compare two scans. To match by contents, call read_contents on them first."""
+    if (match_by == "contents") != (scan_a.contents is not None):
+        raise ValueError("read_contents goes with matching by contents, and only with that")
     return Comparison(
-        scan_a, scan_b, same_path, file_type,
-        _find_missing(scan_a, scan_b, same_path, cancelled),
-        _find_missing(scan_b, scan_a, same_path, cancelled),
+        scan_a, scan_b, match_by, file_type,
+        _find_missing(scan_a, scan_b, match_by, cancelled),
+        _find_missing(scan_b, scan_a, match_by, cancelled),
         find_duplicate_folders(scan_a, cancelled=cancelled),
         find_duplicate_folders(scan_b, cancelled=cancelled),
     )
@@ -390,13 +528,16 @@ def plain_sentences(result):
 
 
 def settings_line(result):
-    match = ("folder path, file name and size" if result.same_path
-             else "file name and size, ignoring folder names")
+    match = {"name": "file name and size, ignoring folder names",
+             "path": "folder path, file name and size",
+             "contents": "exact contents, ignoring file and folder names"}[result.match_by]
     return "Matched by {}. Looked at {}.".format(match, FILE_TYPES[result.file_type].looked_at)
 
 
-def matching_note(file_type):
+def matching_note(file_type, match_by):
     """How far the matches can be trusted for this type of file."""
+    if match_by == "contents":
+        return CONTENTS_NOTE
     if file_type in ("sound", "both"):
         return NOT_PROOF_NOTE + "\n" + SOUND_NOTE
     return NOT_PROOF_NOTE
@@ -438,5 +579,5 @@ def summary_text(result):
         lines += ["", "Skipped"]
         lines += ["  {}: {}".format(display(s.path), s.reason) for s in result.skipped]
 
-    lines += ["", matching_note(result.file_type)]
+    lines += ["", matching_note(result.file_type, result.match_by)]
     return "\n".join(lines)

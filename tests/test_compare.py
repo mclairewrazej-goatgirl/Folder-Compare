@@ -31,11 +31,13 @@ class TemporaryFolders(unittest.TestCase):
         for number in range(count):
             self.add(root, "{}/RCNX{:04}.JPG".format(folder, number), size + number)
 
-    def run_compare(self, same_path=False, file_type="photos"):
+    def run_compare(self, match_by="name", file_type="photos"):
         extensions = compare.FILE_TYPES[file_type].extensions
-        return compare.compare_scans(
-            compare.scan_folder(self.a, extensions), compare.scan_folder(self.b, extensions),
-            same_path, file_type)
+        scan_a = compare.scan_folder(self.a, extensions)
+        scan_b = compare.scan_folder(self.b, extensions)
+        if match_by == "contents":
+            compare.read_contents(scan_a, scan_b)
+        return compare.compare_scans(scan_a, scan_b, match_by, file_type)
 
     def missing(self, side):
         return {f.folder.replace(os.sep, "/"): [p.name for p in f.missing] for f in side.folders}
@@ -46,8 +48,8 @@ class MatchingTests(TemporaryFolders):
         for root in (self.a, self.b):
             self.add_many(root, "Site 1", 3)
             self.add_many(root, "Site 2/Card 1", 2, size=500)
-        for same_path in (False, True):
-            result = self.run_compare(same_path)
+        for match_by in ("name", "path"):
+            result = self.run_compare(match_by)
             self.assertEqual((result.scan_a.count, result.scan_b.count), (5, 5))
             self.assertEqual(result.missing_from_a.count, 0)
             self.assertEqual(result.missing_from_b.count, 0)
@@ -73,8 +75,8 @@ class MatchingTests(TemporaryFolders):
     def test_same_name_different_size(self):
         self.add(self.a, "Site 1/RCNX0001.JPG", 100)
         self.add(self.b, "Site 1/RCNX0001.JPG", 101)
-        for same_path in (False, True):
-            result = self.run_compare(same_path)
+        for match_by in ("name", "path"):
+            result = self.run_compare(match_by)
             self.assertEqual(result.missing_from_b.count, 1)
             self.assertEqual(result.missing_from_a.count, 1)
 
@@ -82,15 +84,15 @@ class MatchingTests(TemporaryFolders):
         self.add_many(self.a, "Site 1", 3)
         self.add_many(self.b, "Site 1 (checked)", 3)
         self.assertEqual(self.run_compare().missing_from_b.count, 0)
-        by_path = self.run_compare(same_path=True)
+        by_path = self.run_compare(match_by="path")
         self.assertEqual(by_path.missing_from_b.count, 3)
         self.assertEqual(by_path.missing_from_a.count, 3)
 
     def test_upper_and_lower_case(self):
         self.add(self.a, "Site 1/RCNX0001.JPG")
         self.add(self.b, "SITE 1/rcnx0001.jpg")
-        for same_path in (False, True):
-            result = self.run_compare(same_path)
+        for match_by in ("name", "path"):
+            result = self.run_compare(match_by)
             self.assertEqual(result.scan_a.count, 1)
             self.assertEqual(result.missing_from_a.count, 0)
             self.assertEqual(result.missing_from_b.count, 0)
@@ -139,8 +141,113 @@ class MatchingTests(TemporaryFolders):
         self.add(self.a, "Site 2/20260601_050000.WAV")
         self.add(self.b, "Site 1/20260601_050000.WAV")
         self.assertEqual(self.run_compare(file_type="sound").missing_from_b.count, 0)
-        by_path = self.run_compare(same_path=True, file_type="sound")
+        by_path = self.run_compare(match_by="path", file_type="sound")
         self.assertEqual(self.missing(by_path.missing_from_b), {"Site 2": ["20260601_050000.WAV"]})
+
+
+class ContentsTests(TemporaryFolders):
+    BIG = compare.QUICK_BYTES + 5000
+
+    def write(self, root, path, contents):
+        with open(self.add(root, path), "wb") as file:
+            file.write(contents)
+
+    def test_same_name_and_size_but_different_contents(self):
+        self.write(self.a, "Site 1/20260601_050000.WAV", b"wren" * 50)
+        self.write(self.b, "Site 1/20260601_050000.WAV", b"loon" * 50)
+        self.assertEqual(self.run_compare("name", "sound").missing_from_b.count, 0)
+        result = self.run_compare("contents", "sound")
+        self.assertEqual((result.missing_from_b.count, result.missing_from_a.count), (1, 1))
+
+    def test_renamed_copy_is_found(self):
+        self.write(self.a, "Site 1/RCNX0001.JPG", b"a pika")
+        self.write(self.b, "Best photos/pika.jpg", b"a pika")
+        self.assertEqual(self.run_compare().missing_from_b.count, 1)
+        self.assertEqual(self.run_compare("contents").missing_from_b.count, 0)
+
+    def test_big_files_that_differ_only_at_the_end(self):
+        start = b"x" * self.BIG
+        self.write(self.a, "one.jpg", start + b"1")
+        self.write(self.b, "one.jpg", start + b"2")
+        self.write(self.a, "two.jpg", b"y" + start)
+        self.write(self.b, "two.jpg", b"y" + start)
+        result = self.run_compare("contents")
+        self.assertEqual(self.missing(result.missing_from_b), {"": ["one.jpg"]})
+
+    def test_only_reads_what_it_needs_to(self):
+        self.write(self.a, "unique size.jpg", b"z" * (self.BIG + 7))
+        self.write(self.a, "early difference.jpg", b"1" + b"x" * self.BIG)
+        self.write(self.b, "early difference.jpg", b"2" + b"x" * self.BIG)
+        opened = []
+        real_open = open
+
+        def spy(path, *options, **more):
+            opened.append(os.path.basename(path))
+            return real_open(path, *options, **more)
+
+        with mock.patch("builtins.open", spy):
+            self.run_compare("contents")
+        self.assertEqual(opened, ["early difference.jpg"] * 2)  # step 1 only
+
+    def test_empty_files_match_by_name(self):
+        for root, name in ((self.a, "one.jpg"), (self.a, "two.jpg"), (self.b, "one.jpg")):
+            self.write(root, name, b"")
+        self.assertEqual(self.missing(self.run_compare("contents").missing_from_b),
+                         {"": ["two.jpg"]})
+
+    def test_file_that_cannot_be_read_is_listed_and_never_matched(self):
+        for root in (self.a, self.b):
+            self.write(root, "locked.jpg", b"same")
+            self.write(root, "fine.jpg", b"okay")
+        real_open = open
+
+        def refuse(path, *options, **more):
+            if path == os.path.join(self.a, "locked.jpg"):
+                raise PermissionError(13, "Permission denied")
+            return real_open(path, *options, **more)
+
+        with mock.patch("builtins.open", refuse):
+            result = self.run_compare("contents")
+        self.assertEqual(self.missing(result.missing_from_b), {"": ["locked.jpg"]})
+        self.assertEqual([s.path for s in result.skipped], [os.path.join(self.a, "locked.jpg")])
+        self.assertIn("incomplete", compare.plain_sentences(result)[-1])
+
+    def test_online_only_files_are_not_downloaded(self):
+        for root in (self.a, self.b):
+            self.write(root, "cloud.jpg", b"same")
+        with mock.patch("compare.os.stat", return_value=mock.Mock(st_file_attributes=0x400000)):
+            with mock.patch("builtins.open", side_effect=AssertionError("opened a file")):
+                scans = [compare.Scan(root) for root in (self.a, self.b)]
+                for scan in scans:
+                    scan.folders = {"": [compare.Photo("cloud.jpg", 4)]}
+                compare.read_contents(*scans)
+        self.assertIn("Online only", scans[0].skipped[0].reason)
+
+    def test_duplicates_with_different_names(self):
+        for number in range(12):
+            self.write(self.a, "Site 1/RCNX{:04}.JPG".format(number), b"photo %02d" % number)
+            self.write(self.a, "Sorted/animal {}.jpg".format(number), b"photo %02d" % number)
+        self.assertEqual(self.run_compare().duplicates_a, [])
+        self.assertEqual(self.run_compare("contents").duplicates_a, [
+            compare.DuplicatePair("Site 1", "Sorted", 12, 12, 12)])
+
+    def test_cancel_while_reading(self):
+        self.write(self.a, "one.jpg", b"x" * 100)
+        self.write(self.b, "one.jpg", b"x" * 100)
+        scans = [compare.scan_folder(root) for root in (self.a, self.b)]
+        stop = []
+        with self.assertRaises(compare.Cancelled):
+            compare.read_contents(*scans, progress=lambda *numbers: stop.append(1),
+                                  cancelled=lambda: bool(stop))
+
+    def test_progress_reaches_the_total(self):
+        for root in (self.a, self.b):
+            self.write(root, "one.jpg", b"x" * self.BIG)
+        seen = []
+        scans = [compare.scan_folder(root) for root in (self.a, self.b)]
+        compare.read_contents(*scans, progress=lambda *numbers: seen.append(numbers))
+        self.assertEqual(seen[-1][0], 2)
+        self.assertEqual(seen[-1][3:], (2 * self.BIG, 2 * self.BIG))
 
 
 class DuplicateTests(TemporaryFolders):

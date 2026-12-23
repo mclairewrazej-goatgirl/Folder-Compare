@@ -25,6 +25,9 @@ CSV_COLUMNS = ["Folder", "Missing", "Result", "Collection", "Subfolder", "File",
 SAME = "Same place in both"
 MOVED = "Different subfolder, same name and size"
 RESIZED = "Same place, different size"
+RENAMED = "Same contents, different place or name"  # these three are for exact contents
+CHANGED = "Same place, different contents"
+UNREAD = "Contents could not be checked"
 ONLY = "Only in {}"
 
 # A year on its own, or at the start of a date such as 20260601.
@@ -91,29 +94,43 @@ class _Index:
     """Looks up where files are in one scan."""
 
     def __init__(self, scan, check):
-        self.places = {}  # (name, size): one folder, or a list of folders
-        self.sizes = {}   # folder in lower case: {name in lower case: sizes}
+        self.scan = scan
+        # Where each key is: one place, or a list of places. A place is the folder, or
+        # when matching by contents the whole path, because the name can differ too.
+        self.places = {}
+        self.keys = {}  # folder in lower case: {name in lower case: keys}
         for folder, photos in scan.folders.items():
             check()
-            here = self.sizes.setdefault(folder.lower(), {})
+            here = self.keys.setdefault(folder.lower(), {})
             for photo in photos:
-                name, size = photo.name.lower(), photo.size
-                here[name] = here.get(name, ()) + (size,)
-                already = self.places.get((name, size))
+                key = scan.key(folder, photo)
+                name = photo.name.lower()
+                here[name] = here.get(name, ()) + (key,)
+                place = folder if scan.contents is None else os.path.join(folder, photo.name)
+                already = self.places.get(key)
                 if already is None:
-                    self.places[name, size] = folder
+                    self.places[key] = place
                 elif isinstance(already, list):
-                    already.append(folder)
+                    already.append(place)
                 else:
-                    self.places[name, size] = [already, folder]
+                    self.places[key] = [already, place]
 
-    def folders(self, photo):
-        found = self.places.get((photo.name.lower(), photo.size))
+    def find(self, key):
+        found = self.places.get(key)
         return found if isinstance(found, list) else [] if found is None else [found]
 
+    def path(self, place, photo):
+        return place if self.scan.contents is not None else os.path.join(place, photo.name)
 
-def _write_side(letter, scan, other_scan, own, other, same_path, writer, check):
+    def folder(self, place):
+        return place if self.scan.contents is None else os.path.dirname(place)
+
+
+def _write_side(letter, own, other, match_by, writer, check):
     """Write one folder's files to the CSV, adding them up for the PDF on the way."""
+    scan = own.scan
+    by_contents = match_by == "contents"
+    moved, changed = (RENAMED, CHANGED) if by_contents else (MOVED, RESIZED)
     totals = Totals()
     latest = datetime.date.today().year + 1
     for folder in sorted(scan.folders, key=str.lower):
@@ -121,21 +138,25 @@ def _write_side(letter, scan, other_scan, own, other, same_path, writer, check):
         collection = _collection(folder)
         group = totals.collections.setdefault(collection, [0, 0, 0])
         for photo in sorted(scan.folders[folder], key=lambda p: p.name.lower()):
-            sizes_there = other.sizes.get(folder.lower(), {}).get(photo.name.lower(), ())
-            found = other.folders(photo)
+            key = scan.key(folder, photo)
+            keys_there = other.keys.get(folder.lower(), {}).get(photo.name.lower(), ())
+            found = other.find(key)
             notes = []
-            if photo.size in sizes_there:
-                result, match = SAME, folder
+            if key in keys_there:
+                result, match = SAME, os.path.join(folder, photo.name)
             elif found:
-                result, match = MOVED, found[0]
-                notes.append("Possible match, check it")
+                result, match = moved, other.path(found[0], photo)
+                if not by_contents:
+                    notes.append("Possible match, check it")
                 if len(totals.moved_examples) < MOST_EXAMPLES:
                     totals.moved_examples.append(
-                        (os.path.join(folder, photo.name), os.path.join(match, photo.name)))
+                        (os.path.join(folder, photo.name), match))
+            elif not scan.was_read(folder, photo):
+                result, match = UNREAD, None
             else:
-                result, match = RESIZED if sizes_there else ONLY.format(letter), None
-            missing = result != SAME if same_path else match is None
-            copies = len(own.folders(photo))
+                result, match = changed if keys_there else ONLY.format(letter), None
+            missing = result != SAME if match_by == "path" else match is None
+            copies = len(own.find(key))
             if photo.size == 0:
                 notes.append("Empty file")
                 totals.empty += 1
@@ -153,16 +174,16 @@ def _write_side(letter, scan, other_scan, own, other, same_path, writer, check):
                 compare.display(folder), compare.display(photo.name), photo.size, year, copies,
                 compare.display(os.path.join(scan.full_path(folder), photo.name)),
                 "" if match is None else
-                compare.display(os.path.join(other_scan.full_path(match), photo.name)),
+                compare.display(os.path.join(other.scan.root, match)),
                 "; ".join(notes)])
 
-    for (name, size), folders in own.places.items():
-        if isinstance(folders, list) and size:
-            extra = len(folders) - 1
+    for (_, size), places in own.places.items():
+        if isinstance(places, list) and size:
+            extra = len(places) - 1
             totals.duplicated += 1
             totals.extra_copies += extra
             totals.extra_bytes += extra * size
-            places = tuple(sorted({_place(folder) for folder in folders}))
+            places = tuple(sorted({_place(own.folder(place)) for place in places}))
             count = totals.duplicate_places.setdefault(places, [0, 0])
             count[0] += extra
             count[1] += extra * size
@@ -178,10 +199,8 @@ def write_csv(path, result, check):
         writer = csv.writer(file)
         writer.writerow(CSV_COLUMNS)
         return (
-            _write_side("A", result.scan_a, result.scan_b, index_a, index_b,
-                        result.same_path, writer, check),
-            _write_side("B", result.scan_b, result.scan_a, index_b, index_a,
-                        result.same_path, writer, check))
+            _write_side("A", index_a, index_b, result.match_by, writer, check),
+            _write_side("B", index_b, index_a, result.match_by, writer, check))
 
 
 # --------------------------------------------------------------------- the PDF
@@ -223,9 +242,19 @@ def write_pdf(path, result, totals, today):
     for sentence in compare.plain_sentences(result):
         pdf.paragraph(sentence, bold=True, after=0)
     pdf.y -= 4
-    rows = [["In both folders (same subfolder, name and size)", SAME],
-            ["Possible match in a different subfolder (same name and size)", MOVED],
-            ["In the same place in both folders, but a different size", RESIZED]]
+    by_contents = result.match_by == "contents"
+    if by_contents:
+        moved = RENAMED
+        rows = [["In both folders (same subfolder and name, identical contents)", SAME],
+                ["Identical contents, in a different subfolder or with a different name", RENAMED],
+                ["In the same place in both folders, but different contents", CHANGED]]
+        if any(t.results[UNREAD] for t in totals):
+            rows.append(["Contents could not be checked", UNREAD])
+    else:
+        moved = MOVED
+        rows = [["In both folders (same subfolder, name and size)", SAME],
+                ["Possible match in a different subfolder (same name and size)", MOVED],
+                ["In the same place in both folders, but a different size", RESIZED]]
     pdf.table(
         ["Result"] + names,
         [[label] + ["{:,}".format(t.results[key]) for t in totals] for label, key in rows] +
@@ -233,12 +262,13 @@ def write_pdf(path, result, totals, today):
                                     for letter, _, t in sides]],
         [5, -2.5, -2.5])
     if totals[0].moved_examples:
-        pdf.paragraph("Possible matches to check:", bold=True, after=2)
+        pdf.paragraph("Identical files stored in a different place or under another name:"
+                      if by_contents else "Possible matches to check:", bold=True, after=2)
         pdf.table(["In A", "In B"],
                   [[_show(here), _show(there)] for here, there in totals[0].moved_examples],
                   [1, 1])
-        _and_more(pdf, len(totals[0].moved_examples), totals[0].results[MOVED],
-                  "possible matches in A")
+        _and_more(pdf, len(totals[0].moved_examples), totals[0].results[moved],
+                  "matches like this in A" if by_contents else "possible matches in A")
 
     heading("Totals")
     rows = [["All " + words] + ["{:,}".format(s.count) for s in scans]]
@@ -275,10 +305,12 @@ def write_pdf(path, result, totals, today):
                   [["Total"] + ["{:,}".format(s.count) for s in scans]],
                   [2, -4, -4], total_row=True)
 
-    heading("Likely duplicates inside each folder")
-    pdf.paragraph('{} with the same name and size stored more than once in the same main '
+    heading("{} inside each folder".format(
+        "Duplicates" if by_contents else "Likely duplicates"))
+    pdf.paragraph('{} with {} stored more than once in the same main '
                   'folder. "Extra copies" leaves out one copy of each. Empty files are not '
-                  "counted.".format(words.capitalize()), after=2)
+                  "counted.".format(words.capitalize(), "identical contents" if by_contents
+                                    else "the same name and size"), after=2)
     pdf.table(["Folder", "Duplicated " + words, "Extra copies", "Extra space (GB)"],
               [[name, "{:,}".format(t.duplicated), "{:,}".format(t.extra_copies),
                 _gb(t.extra_bytes)] for name, t in zip(names, totals)],
@@ -311,15 +343,23 @@ def write_pdf(path, result, totals, today):
                           "Compare.".format(MOST_SKIPPED, len(result.skipped)))
 
     heading("How to read this report")
-    pdf.bullet("Only names, locations and sizes were compared. The files were not opened.")
-    pdf.bullet("Cameras and recorders reuse names such as RCNX0001.JPG and STE-001.wav, so the "
-               "same name alone does not mean the same file.")
-    if result.file_type != "photos":
-        pdf.bullet("Recorders on the same schedule can make different recordings with the same "
-                   "name and size.")
-    pdf.bullet("A file that was renamed, edited or converted will not be recognised as a match.")
-    pdf.bullet("Do not delete anything based on this report alone. {} can compare the file "
-               "contents first.".format(R_NAME))
+    if by_contents:
+        pdf.bullet("Files were matched by a fingerprint (hash) of their contents, so files that "
+                   "match are identical, whatever their names are.")
+        pdf.bullet("Empty files have no contents to compare, so they were matched by name.")
+        pdf.bullet("A file that was edited or converted, even slightly, will not be recognised "
+                   "as a match.")
+    else:
+        pdf.bullet("Only names, locations and sizes were compared. The files were not opened.")
+        pdf.bullet("Cameras and recorders reuse names such as RCNX0001.JPG and STE-001.wav, so "
+                   "the same name alone does not mean the same file.")
+        if result.file_type != "photos":
+            pdf.bullet("Recorders on the same schedule can make different recordings with the "
+                       "same name and size.")
+        pdf.bullet("A file that was renamed, edited or converted will not be recognised as a "
+                   "match.")
+    pdf.bullet("Do not delete anything based on this report alone. {} checks the file "
+               "contents again before deleting.".format(R_NAME))
     pdf.bullet("Every file is listed in {}. Filter its columns to find specific files.".format(
         CSV_NAME))
     pdf.save(path)
