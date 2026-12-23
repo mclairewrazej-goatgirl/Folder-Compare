@@ -111,6 +111,15 @@ class WindowTests(unittest.TestCase):
         self.assertTrue(copied.startswith("Folder Compare results"), ascii(copied[:40]))
         self.assertIn("Caf\u00e9 \u6797: 1 of 1 missing", copied)
 
+    def test_exact_contents(self):
+        with open(os.path.join(self.b, "Site 1", "RCNX0005.JPG"), "wb") as file:
+            file.write(b"y" * 6)  # the same size as the one in A, but different
+        self.app.match_by.set("contents")
+        self.compare(self.a, self.b)
+        self.assertEqual([number.cget("text") for number, _ in self.app.totals],
+                         ["15", "14", "2", "1"])
+        self.assertIn("exact contents", self.app.used.cget("text"))
+
     def test_save_report(self):
         self.compare(self.a, self.b)
         place = os.path.join(self.base, "Reports")

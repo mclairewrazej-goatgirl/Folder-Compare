@@ -188,6 +188,12 @@ change_files <- function() {
     useful <- copies %in% wanted
     by_label <- split(staying$full[useful], copies[useful])
     other_copies <- unname(by_label[wanted])
+    # The comparison may also have found a copy under a different name.
+    found <- mine$Found_in_other_folder[match(paths, mine$path)]
+    if (on_windows) found <- gsub("\\", "/", found, fixed = TRUE)
+    for (i in which(!is.na(found) & found != "")) {
+      other_copies[[i]] <- unique(c(other_copies[[i]], found[i]))
+    }
     no_copy <- vapply(other_copies, length, 1L) == 0
     outcome[outcome == "" & no_copy] <- "Kept: no other copy was found"
   }

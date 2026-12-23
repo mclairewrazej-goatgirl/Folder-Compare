@@ -51,8 +51,8 @@ class ReportTests(SavedReport):
         self.add(self.b, "Other/moved.jpg", 20)
         self.add(self.a, "2019/only, \"quoted\".jpg" if os.name != "nt" else "2019/only, a.jpg")
         self.add(self.a, "Site 1/empty.jpg", 0)
-        for same_path in (False, True):
-            self.save(same_path=same_path)
+        for match_by in ("name", "path"):
+            self.save(match_by=match_by)
             rows = self.rows()
             self.assertEqual(len(rows), self.result.scan_a.count + self.result.scan_b.count)
             found = {row["File"]: row for row in rows if row["Folder"] == "A"}
@@ -71,6 +71,32 @@ class ReportTests(SavedReport):
                                  ("B", self.result.missing_from_a)):
                 self.assertEqual(sum(row["Missing"] == "Yes" and row["Folder"] == letter
                                      for row in rows), side.count)
+
+    def test_csv_results_by_contents(self):
+        def write(root, path, contents):
+            with open(self.add(root, path), "wb") as file:
+                file.write(contents)
+
+        write(self.a, "Site 1/same.jpg", b"same")
+        write(self.b, "Site 1/same.jpg", b"same")
+        write(self.a, "Site 1/changed.jpg", b"old one")
+        write(self.b, "Site 1/changed.jpg", b"new one")
+        write(self.a, "Site 1/RCNX0001.JPG", b"a pika")
+        write(self.b, "Best/pika.jpg", b"a pika")
+        write(self.a, "Copy/again.jpg", b"a pika")
+        self.save(match_by="contents")
+        found = {row["File"]: row for row in self.rows() if row["Folder"] == "A"}
+        self.assertEqual(found["same.jpg"]["Result"], report.SAME)
+        self.assertEqual(found["changed.jpg"]["Result"], report.CHANGED)
+        self.assertEqual(found["changed.jpg"]["Missing"], "Yes")
+        self.assertEqual(found["RCNX0001.JPG"]["Result"], report.RENAMED)
+        self.assertEqual(found["RCNX0001.JPG"]["Copies_in_same_folder"], "2")
+        self.assertEqual(found["RCNX0001.JPG"]["Found_in_other_folder"],
+                         os.path.join(self.b, "Best", "pika.jpg"))
+        text = self.pdf_text()
+        self.assertIn("Copy + Site 1", text)
+        self.assertIn("fingerprint", text)
+        self.assertNotIn("The files were not opened", text)
 
     def test_years(self):
         for folder, name, year in (
@@ -217,6 +243,17 @@ class RScriptTests(SavedReport):
         self.assertNotIn("Site 1/both.jpg", left)
         self.assertIn("Site 1/lookalike.jpg", left)
         self.assertEqual(len(self.files(self.b)), 2)
+
+    def test_delete_finds_a_copy_with_another_name(self):
+        self.write(self.a, "Site 1/RCNX0001.JPG", b"a pika")
+        self.write(self.b, "Best/pika.jpg", b"a pika")
+        self.save(match_by="contents")
+        code, text = self.run_r("DELETE", practice="FALSE", action='"delete"',
+                                which_files='"matched"')
+        self.assertEqual(code, 0, text)
+        self.assertIn("Deleted: 1", text)
+        self.assertEqual(self.files(self.a), set())
+        self.assertEqual(self.files(self.b), {"Best/pika.jpg"})
 
     def test_delete_keeps_the_only_copy(self):
         self.example()

@@ -2,7 +2,7 @@
 
 Folder Compare looks at the photos or .wav sound recordings in two folders and shows you which ones are missing from each. For example, you can check that everything on a memory card or an old drive was copied to its new home.
 
-**It never changes the files you compare.** It only reads the lists of file names and sizes. It does not open, move, rename, delete or save anything in those folders. If you save a report, it comes with an optional R script that *can* copy, move or delete files, but only if you choose to run it.
+**It never changes the files you compare.** It normally reads only the lists of file names and sizes. If you choose to match by exact contents, it also reads the files themselves. Either way, it does not move, rename, delete or save anything in those folders. If you save a report, it comes with an optional R script that *can* copy, move or delete files, but only if you choose to run it.
 
 ## On this page
 
@@ -86,10 +86,11 @@ For exactly what it checks, see [How the comparison works](#how-the-comparison-w
 2. Choose how to match photos:
    - **File name and size, ignoring folder names.** The usual choice. It still finds photos that were moved to a different folder or whose folder was renamed.
    - **Same folder path, file name and size.** Stricter. The photo must also be in the same subfolder in both places.
+   - **Exact contents (slow).** The most certain. It reads the files and matches the ones that are identical inside, even if they were renamed or moved. Best for .wav files, or before you delete anything. It can take hours on large or network folders.
 3. Choose the file types: photos (.jpg, .jpeg and .png), sound (.wav), photos and sound, or all files.
 4. Press **Compare**. You can press **Cancel** at any time.
 
-Very large folders can take several minutes, especially on a network or external drive.
+Very large folders can take several minutes, especially on a network or external drive. **Exact contents** takes much longer, and shows its progress as it goes.
 
 ## What the results mean
 
@@ -107,10 +108,10 @@ The wording changes to match the file types you chose. This table uses photos as
 
 ### Things to keep in mind
 
-- A match means the file name and size are the same. That is strong evidence, but not proof, that two photos are identical. Cameras reuse names like RCNX0001.JPG. Don't delete photos based on this tool alone.
-- **Take care with .wav files.** Recorders often name files by date and time, and recordings of the same length are usually the same size. Two recorders on the same schedule can make different recordings that look like a match. For sound, **Same folder path, file name and size** is the safer choice, and folders listed as possible duplicates may just be two recorders on the same schedule.
+- Unless you chose **Exact contents**, a match means the file name and size are the same. That is strong evidence, but not proof, that two photos are identical. Cameras reuse names like RCNX0001.JPG. Don't delete photos based on a name and size match alone.
+- **Take care with .wav files.** Recorders often name files by date and time, and recordings of the same length are usually the same size. Two recorders on the same schedule can make different recordings that look like a match. For sound, **Exact contents** is the surest choice, and **Same folder path, file name and size** is a safer quick one. With the quick choices, folders listed as possible duplicates may just be two recorders on the same schedule.
 - If a photo is in A twice and in B once, it counts as found, not missing.
-- A photo that was renamed or edited will show as missing.
+- A photo that was edited will show as missing. So will a renamed one, unless you chose **Exact contents**.
 - Shortcut links to other folders and the Recycle Bin are not compared. They are listed in the Skipped tab.
 
 ## How the comparison works
@@ -119,7 +120,7 @@ This is what happens, step by step, when you press **Compare**.
 
 ### Step 1: List the files in each folder
 
-Folder Compare goes through Folder A and every subfolder inside it, then does the same for Folder B. For each file, Windows tells it the **name**, the **size in bytes** and **which folder it is in**. Those are the only things it uses. It does not open the file, so it never looks at the picture, listens to the sound, or reads the date taken or the camera details. It doesn't use the "date modified" either, because copying can change that.
+Folder Compare goes through Folder A and every subfolder inside it, then does the same for Folder B. For each file, Windows tells it the **name**, the **size in bytes** and **which folder it is in**. Unless you choose **Exact contents**, those are the only things it uses. It does not open the file, so it never looks at the picture, listens to the sound, or reads the date taken or the camera details. It doesn't use the "date modified" either, because copying can change that.
 
 Only files of the type you chose are kept. For **Photos**, that means names ending in .jpg, .jpeg or .png. Everything else is ignored and not counted.
 
@@ -128,15 +129,27 @@ Some things are left out and listed in the **Skipped** tab instead:
 - files and folders that Windows won't let it read
 - links that point to another place, so nothing is counted twice
 - the Recycle Bin
+- with **Exact contents**, files it couldn't read, and online-only OneDrive files, because reading those would download them
 
 ### Step 2: Decide what counts as a match
 
-Capital letters don't matter in either choice, so `RCNX0001.JPG` and `rcnx0001.jpg` are the same name. Sizes must be exactly the same, down to the byte.
+Capital letters in names don't matter, so `RCNX0001.JPG` and `rcnx0001.jpg` are the same name. Sizes must be exactly the same, down to the byte.
 
 | Match by | Two files match when |
 | --- | --- |
 | **File name and size, ignoring folder names** | The name and the size are the same. They can be in any subfolder. |
 | **Same folder path, file name and size** | The name, the size **and** the subfolder are the same. The subfolder is counted from the folder you chose, so `D:\Card\Site 1` and `E:\Archive\Site 1` are the same if you chose `D:\Card` and `E:\Archive`. |
+| **Exact contents** | Everything inside the two files is identical. The names and subfolders can be different. |
+
+**How Exact contents works.** It uses a *hash*, which is like a fingerprint of a file. A calculation turns everything in the file into a short code. Identical files always get the same code. If even one byte is different, the code is different. (For the technically minded, it is a 128-bit BLAKE2 hash. The chance of two different files sharing one by accident is so small that you can ignore it.)
+
+Reading every file would take a very long time, so it skips what it can:
+
+1. Files with a size that no other file has can't match anything, so they aren't opened.
+2. For the rest, it reads the first 64 KB, which is enough to tell most files apart.
+3. It reads the whole of any files that still look the same, to be sure.
+
+So files that really are copies get read in full, in both folders. As a rough guide, reading 1 TB takes 2 to 3 hours over a fast office network, and longer over Wi-Fi, a VPN or a USB drive. Empty files have nothing inside to compare, so they are matched by name.
 
 ### Step 3: Look for each file in the other folder
 
@@ -155,12 +168,14 @@ It only asks "is there a match?", not "how many?". If A has three copies of a ph
 
 Here is what happens to each photo in A:
 
-| Photo in A | Ignoring folder names | Same folder path | Why |
+| Photo in A | Name and size | Same folder path | Why |
 | --- | --- | --- | --- |
 | `RCNX0001.JPG` | Found | Found | Same name, size and folder. |
 | `RCNX0002.JPG` | Found | Missing | Same name and size, but the folder was renamed. |
 | `RCNX0003.JPG` | Missing | Missing | Same name, but a different size. It could be a different photo, an edited one, or a copy that didn't finish. |
 | `RCNX0004.JPG` | Missing | Missing | Nothing in B has that name. |
+
+**Exact contents** would give the same answers as "Name and size" here, as long as the two found photos really are identical inside. If `RCNX0001.JPG` were a different picture in each folder, only **Exact contents** would notice.
 
 ### Step 4: Add up the results for each folder
 
@@ -168,18 +183,18 @@ Missing files are grouped by the folder they are in. "12 of 1,200 missing" count
 
 ### Step 5: Look for possible duplicates
 
-This step looks inside A on its own, then inside B on its own. It compares every pair of folders and lists the ones that share 10 or more files with the same name and size. It always ignores folder names, whichever way you chose to match. It never compares A with B, because that is what the other tabs are for.
+This step looks inside A on its own, then inside B on its own. It compares every pair of folders and lists the ones that share 10 or more files with the same name and size, or with identical contents if you chose **Exact contents**. It always ignores folder names, whichever way you chose to match. It never compares A with B, because that is what the other tabs are for.
 
 The PDF report counts duplicates differently. It counts every file that is stored more than once, even if two folders share only one. It leaves out empty files.
 
 ### What it can't tell you
 
-Because it doesn't open the files, it can be wrong in two ways:
+The two quick choices don't open the files, so they can be wrong in two ways:
 
-- **It can say two files match when they are different.** They would need exactly the same name and size. This is unlikely for photos, because photo sizes vary a lot. It is much more likely for .wav files, as explained above.
-- **It can say a file is missing when it isn't.** This happens if the copy was renamed, edited, resized or converted.
+- **They can say two files match when they are different.** The files would need exactly the same name and size. This is unlikely for photos, because photo sizes vary a lot. It is much more likely for .wav files, as explained above. A damaged copy that kept its original size would also count as a match.
+- **They can say a file is missing when it isn't.** This happens if the copy was renamed.
 
-A damaged copy that kept its original size would also count as a match. To be certain that two files are identical, their contents have to be compared. The R script that comes with a [saved report](#save-a-report) does that before it deletes anything.
+**Exact contents** fixes both of those. But no choice can recognise a copy that was edited, resized, or converted to another format, because its contents are different. Some programs change a file slightly just by adding a tag, a rating or a rotation, and that counts too.
 
 ## Save a report
 
